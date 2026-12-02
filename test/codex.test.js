@@ -93,6 +93,28 @@ test('ChatGPT alias deploys native agents into CODEX_HOME without changing confi
   assert.deepEqual(readdirSync(f.project), []);
 });
 
+test('Codex plugin install preserves every PNG and native binding byte-for-byte', t => {
+  const f = fixture(t);
+  f.run('--codex');
+  const sourceRoot = join(repo, 'backends', 'codex', 'subagent-config');
+  const installedRoot = join(f.config, 'my-workbench-plugin-marketplace', 'plugins', 'subagent-config');
+  const binaryFiles = [
+    'assets/icon.png',
+    'assets/logo.png',
+    'runtime/keyring/bindings/keyring.win32-x64-msvc.node',
+    'runtime/keyring/bindings/keyring.linux-x64-gnu.node',
+    'runtime/keyring/bindings/keyring.linux-arm64-gnu.node',
+    'runtime/keyring/bindings/keyring.darwin-x64.node',
+    'runtime/keyring/bindings/keyring.darwin-arm64.node',
+  ];
+  for (const rel of binaryFiles) {
+    assert.ok(
+      readFileSync(join(installedRoot, rel)).equals(readFileSync(join(sourceRoot, rel))),
+      `${rel} must be installed without changing any bytes`,
+    );
+  }
+});
+
 test('Codex defaults to the sandbox home; dry-run writes nothing', t => {
   const f = fixture(t, false);
   const dry = f.run('--codex', '--dry-run');

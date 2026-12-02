@@ -1232,9 +1232,10 @@ function installCodexPluginFiles(root, display, opts, counts) {
     counts,
   );
   for (const rel of CODEX_PLUGIN_FILES) {
-    let content = readFileSync(join(CODEX_PLUGIN_SOURCE, rel), "utf8");
+    const source = join(CODEX_PLUGIN_SOURCE, rel);
+    let content = readFileSync(source);
     if (rel === "mcp.json") {
-      const manifest = JSON.parse(content);
+      const manifest = JSON.parse(content.toString("utf8"));
       const server = manifest.mcpServers[CODEX_PLUGIN_NAME];
       server.env = { ...server.env, CODEX_HOME: root };
       content = JSON.stringify(manifest, null, 2) + "\n";

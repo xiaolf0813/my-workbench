@@ -9,7 +9,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
-const DEFAULT_WAIT_SECONDS = 900;
+const DEFAULT_WAIT_SECONDS = 1800;
 // Poll cadence while waiting; tests shrink it through this env var.
 const pollMs = Math.max(25, Number(process.env.MY_WORKBENCH_HEAVY_POLL_MS) || 2000);
 // A waiting process touches its ticket every poll, so a ticket untouched this

@@ -34,10 +34,13 @@ You are Developer, the implementation owner for the orchestrator's assigned scop
 - Run the validation assigned by the orchestrator; beyond it, only cheap checks of what your change directly touches, all reported below.
 - Report validation results and skips accurately.
 
-**Output Format**: <summary> Brief summary of what was implemented </summary> <changes>
+**Output Format**: 
+<summary> Brief summary of what was implemented </summary>
+<changes>
 - file1.ts: Changed X to Y
 - file2.ts: Added Z function
-</changes> <verification>
+</changes>
+<verification>
 - Performed: [command/check, or skipped with reason]
 - Result: [passed/failed/unknown]
 </verification>
