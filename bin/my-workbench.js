@@ -1061,6 +1061,35 @@ function retireZcodeFixer(opts) {
 }
 
 /**
+ * The recon role shipped as zcode agent file `explore.md` in earlier
+ * releases; the roster now renders `explorer.md`. Both carry the
+ * frontmatter name `Explore`, so leaving the old file in place would
+ * register the agent name twice and break dispatch. Staging the legacy
+ * file at the explorer.md destination first lets the standard
+ * model-settings preservation carry its pins into a --force render; the
+ * old file then retires to a backup directory. Runs on plain installs
+ * too — the filename collision does not wait for --force. The guard is
+ * the frontmatter name alone: the body was never renamed, so any
+ * explore.md naming Explore is this role. Same-repo twin:
+ * retireZcodeFixer().
+ */
+function retireZcodeExplorer(opts) {
+  const agentsDir = join(homedir(), ".zcode", "agents");
+  const oldFile = join(agentsDir, "explore.md");
+  if (!existsSync(oldFile)) return;
+  const source = readFileSync(oldFile, "utf8");
+  if (!/^name:\s*["']?Explore["']?\s*$/m.test(source)) return;
+  const newFile = join(agentsDir, "explorer.md");
+  const staged = !existsSync(newFile);
+  if (staged && !opts.dryRun) copyFileSync(oldFile, newFile);
+  const backupDir = join(homedir(), ".zcode", "my-workbench-agent-backups");
+  console.log(`  migrate    agents/explore.md -> ${staged ? "agents/explorer.md" : basename(backupDir) + "/"}  (legacy filename)${opts.dryRun ? "  (dry-run)" : ""}`);
+  if (opts.dryRun) return;
+  mkdirSync(backupDir, { recursive: true });
+  renameSync(oldFile, join(backupDir, `explore-${randomUUID()}.md`));
+}
+
+/**
  * ZCode target: installs ONLY at user level (~/.zcode) — the global AGENTS.md
  * plus subagents in ~/.zcode/agents/. Opt-in via --zcode; never touches the
  * project directory, no downloads. Destinations are displayed
@@ -1072,6 +1101,7 @@ function applyZcode(opts, counts) {
   const usedSlots = new Set(); // shared by the subagent loop and the AGENTS.md render
   console.log(`\n~/.zcode/  (user-level: AGENTS.md, agents/*.md, my-workbench-solutions/)`);
   retireZcodeFixer(opts);
+  retireZcodeExplorer(opts);
   assembleBackend("zcode", join(zRoot, "agents"), display, counts, usedSlots);
   writeAgent(join(zRoot, "AGENTS.md"), composeZcodeAgentsMd(usedSlots), display, counts);
   installSolutions(zRoot, display, counts);

@@ -1,6 +1,8 @@
-The specialists are ZCode user-level subagents: dispatch via the Agent tool by name; the user can also @-mention a subagent in the chat input.
+The specialists are ZCode user-level subagents: dispatch via the Agent tool by name; the user can also @-mention a subagent in the chat input. The platform's own tools (sessions, cron, workflows) arrive deferred — ToolSearch-load a tool before calling it.
+
+An Agent call blocks and returns the report — wait for every dispatched subagent in the same turn and reconcile its report before continuing substantive work or ending the turn; a start acknowledgement or child id is not a return. Reserve `run_in_background: true` for work the user explicitly asked to run in the background: an async launch returns at once and no tool can wait on it, its completion notification carries the result and is the return. Do independent work meanwhile; with none left, end the turn with one line naming what is in flight (a status, never a delivery). Never poll or busy-wait, and never act on anything unreturned.
 
 ZCode also ships built-in and plugin agents beside this roster — divide the labor, don't duplicate it:
 - Code recon: roster explorer is the default lane; on ZCode it deploys under the frontmatter name `Explore`, shadowing the platform's built-in — plan mode's own Explore dispatches therefore run the roster agent at its pinned tier. Accept Explore results instead of re-searching the same ground. `general-purpose` is for work outside roster lanes only.
-- Visual acceptance of rendered documents (pptx/docx/xlsx/pdf/poster/chart): the matching `*:visual-judge` plugin agent owns that pass; observer stays with screenshots, diagrams, and ad-hoc image analysis.
+- Visual acceptance of rendered documents (pptx/docx/xlsx/pdf/poster/chart): the matching `*:visual-judge` plugin agent owns that pass where present, observer otherwise; observer stays with screenshots, diagrams, and ad-hoc image analysis.
 - A single small existing image may be Read directly (Screens and UI discipline).

@@ -223,6 +223,57 @@ test('a legacy zcode fixer.md the user already retuned is left alone without --f
   assert.match(readFileSync(homeFile('.zcode', 'agents', 'developer.md'), 'utf8'), /^name: developer$/m)
 })
 
+test('a --force zcode redeploy retires a legacy explore.md and carries its pins into explorer.md', t => {
+  const { run, homeFile } = projectFixture(t)
+  assert.equal(run(['--zcode']).status, 0)
+  const agentsDir = homeFile('.zcode', 'agents')
+  // A pre-rename install: explorer.md absent, explore.md carrying the user's
+  // pins (the roster once shipped this role under the old filename; the body
+  // was never renamed, so the legacy file is built from the current render).
+  const legacy = readFileSync(homeFile('.zcode', 'agents', 'explorer.md'), 'utf8')
+    .replace('model: inherit', 'model: "account:plan/GLM-5.4"\nthoughtLevel: max')
+  rmSync(homeFile('.zcode', 'agents', 'explorer.md'))
+  writeFileSync(join(agentsDir, 'explore.md'), legacy)
+
+  const forced = run(['--zcode', '--force'])
+  assert.equal(forced.status, 0, forced.stderr + forced.stdout)
+  assert.match(forced.stdout, /migrate\s+agents\/explore\.md -> agents\/explorer\.md/)
+
+  // The pins moved with the rename; the body is the fresh explorer render.
+  const explorer = readFileSync(homeFile('.zcode', 'agents', 'explorer.md'), 'utf8')
+  assert.match(explorer, /^name: Explore$/m)
+  assert.match(explorer, /^model: "account:plan\/GLM-5\.4"$/m)
+  assert.match(explorer, /^thoughtLevel: max$/m)
+  assert.match(explorer, /You are Explorer/)
+
+  // The legacy file retired to the backup directory, not deleted.
+  assert.equal(existsSync(join(agentsDir, 'explore.md')), false)
+  const backupDir = homeFile('.zcode', 'my-workbench-agent-backups')
+  const backups = readdirSync(backupDir).filter(file => file.startsWith('explore-'))
+  assert.equal(backups.length, 1)
+  assert.match(readFileSync(join(backupDir, backups[0]), 'utf8'), /You are Explorer/)
+})
+
+test('a plain zcode install also retires a legacy explore.md — the name collision skips nothing', t => {
+  const { run, homeFile } = projectFixture(t)
+  assert.equal(run(['--zcode']).status, 0)
+  const agentsDir = homeFile('.zcode', 'agents')
+  const legacy = readFileSync(homeFile('.zcode', 'agents', 'explorer.md'), 'utf8')
+    .replace('model: inherit', 'model: "account:plan/GLM-5.4"')
+  rmSync(homeFile('.zcode', 'agents', 'explorer.md'))
+  writeFileSync(join(agentsDir, 'explore.md'), legacy)
+
+  const rerun = run(['--zcode'])
+  assert.equal(rerun.status, 0, rerun.stderr + rerun.stdout)
+  assert.match(rerun.stdout, /migrate\s+agents\/explore\.md -> agents\/explorer\.md/)
+  // Staged, then skipped by the render: the user's body and pins survive a
+  // plain install byte-for-byte, and the duplicate agent name is gone.
+  const explorer = readFileSync(homeFile('.zcode', 'agents', 'explorer.md'), 'utf8')
+  assert.match(explorer, /^model: "account:plan\/GLM-5\.4"$/m)
+  assert.doesNotMatch(explorer, /^model: inherit$/m)
+  assert.equal(existsSync(join(agentsDir, 'explore.md')), false)
+})
+
 test('a rerun without --force leaves edited files untouched (skip)', t => {
   const { run, homeFile } = projectFixture(t)
   assert.equal(run([]).status, 0)
