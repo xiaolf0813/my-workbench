@@ -12,17 +12,17 @@ import {
 } from "@modelcontextprotocol/ext-apps/server";
 import { getAgentConfigurationsTool } from "./tools/get-agent-configurations.js";
 import { listModelsTool } from "./tools/list-models.js";
-import { getModelConfiguration, saveModelConfiguration } from "./services/model-profile-service.js";
+import { updateAgentModelTool } from "./tools/update-agent-model.js";
 import { checkSshCodexTarget, getSshSyncBatch, startSshSyncBatch, syncSubagentConfigToSsh } from "./services/ssh-sync-service.js";
 import { beginSshPasswordEntry } from "./services/ssh-credential-broker.js";
 import { deleteSshServer, getSshPasswordStatus, listSshServers, saveSshServer, getSshServer } from "./services/ssh-server-store.js";
 
-const UI_RESOURCE_URI = "ui://subagent-config/v21.html";
+const UI_RESOURCE_URI = "ui://subagent-config/v22.html";
 
 function createMcpServer() {
   const server = new McpServer({
     name: "subagent-config",
-    version: "0.2.14",
+    version: "0.2.15",
   });
   new OpenAIExtensions(server);
 
@@ -128,31 +128,24 @@ function createMcpServer() {
     },
   );
 
-  server.registerTool("get_model_configuration", {
-    title: "Get model profiles",
-    description: "Read the user-owned Codex model profile configuration.",
-    inputSchema: z.object({}).strict(),
-    annotations: { readOnlyHint: true, openWorldHint: false },
-  }, async () => {
-    try {
-      const result = getModelConfiguration();
-      return { content: [{ type: "text", text: result.configured ? "Model profiles loaded." : "Model profiles need configuration." }], structuredContent: result };
-    } catch (error) {
-      return { isError: true, content: [{ type: "text", text: error instanceof Error ? error.message : "Unable to read model profiles." }] };
-    }
-  });
-
-  server.registerTool("save_model_configuration", {
-    title: "Save model profiles",
-    description: "Save ordered Codex model candidates and MyWorkbench agent profile assignments.",
-    inputSchema: z.object({ configuration: z.unknown(), fileRevision: z.string().nullable() }).strict(),
+  server.registerTool("update_agent_model", {
+    title: "Save agent model",
+    description: "Set model options on a scanned agent TOML. Use null to inherit the session model or reasoning effort.",
+    inputSchema: z.object({
+      agentId: z.string().min(1).max(1024),
+      fileRevision: z.string().min(1).max(128),
+      model: z.string().min(1).max(256).nullable(),
+      modelReasoningEffort: z.string().min(1).max(32).nullable(),
+      modelReasoningSummary: z.enum(["auto", "concise", "detailed"]).nullable().optional(),
+      modelVerbosity: z.enum(["low", "medium", "high"]).nullable().optional(),
+    }).strict(),
     annotations: { destructiveHint: true, idempotentHint: true, openWorldHint: false, readOnlyHint: false },
-  }, async ({ configuration, fileRevision }) => {
+  }, async (input) => {
     try {
-      const result = saveModelConfiguration(configuration, fileRevision);
-      return { content: [{ type: "text", text: "Model profiles saved for new chats." }], structuredContent: result };
+      const result = await updateAgentModelTool(input);
+      return { content: [{ type: "text", text: "Agent model saved for new chats." }], structuredContent: result };
     } catch (error) {
-      return { isError: true, content: [{ type: "text", text: error instanceof Error ? error.message : "Unable to save model profiles." }] };
+      return { isError: true, content: [{ type: "text", text: error instanceof Error ? error.message : "Unable to save agent model." }] };
     }
   });
 
@@ -232,7 +225,7 @@ function createMcpServer() {
 
   server.registerTool("check_ssh_codex_target", {
     title: "Check SSH Codex target",
-    description: "Check SSH connectivity and confirm remote Node.js, Codex CLI, and the local plugin package version. Does not change the remote host.",
+    description: "Check SSH connectivity and confirm remote Node.js, Codex CLI, and the local MyWorkbench deployment. Does not change the remote host.",
     inputSchema: sshServerIdSchema,
     annotations: { readOnlyHint: true, openWorldHint: true },
   }, async ({ serverId }) => {
@@ -245,24 +238,24 @@ function createMcpServer() {
   });
 
   server.registerTool("sync_subagent_config_to_ssh", {
-    title: "Sync Subagent Config over SSH",
-    description: "Install or update the Subagent Config plugin on a user-selected remote Codex and copy the sanitized MyWorkbench model profiles. Requires explicit overwrite confirmation. Does not sync provider credentials or Codex settings.",
+    title: "Sync MyWorkbench orchestration over SSH",
+    description: "Copy the MyWorkbench agents, policy, and solutions to remote Codex and update the managed loader block. Requires explicit overwrite confirmation.",
     inputSchema: sshServerIdSchema.extend({
-      confirmOverwrite: z.literal(true).describe("Confirm replacing the remote Subagent Config plugin and model profile file."),
+      confirmOverwrite: z.literal(true).describe("Confirm replacing the remote MyWorkbench orchestration files."),
     }).strict(),
     annotations: { destructiveHint: true, idempotentHint: true, openWorldHint: true, readOnlyHint: false },
   }, async ({ serverId, confirmOverwrite: _confirmOverwrite }) => {
     try {
       const result = await syncSubagentConfigToSsh(getSshServer(serverId));
-      return { content: [{ type: "text", text: "Subagent Config synced. Restart remote Codex to reload it." }], structuredContent: result };
+      return { content: [{ type: "text", text: "MyWorkbench orchestration synced. Restart remote Codex to reload it." }], structuredContent: result };
     } catch (error) {
-      return { isError: true, content: [{ type: "text", text: error instanceof Error ? error.message : "Unable to sync Subagent Config over SSH." }] };
+      return { isError: true, content: [{ type: "text", text: error instanceof Error ? error.message : "Unable to sync MyWorkbench over SSH." }] };
     }
   });
 
   server.registerTool("sync_subagent_config_to_all_ssh", {
-    title: "Sync Subagent Config to all SSH servers",
-    description: "Sync the current Subagent Config plugin and sanitized model profiles to every saved SSH server. Requires explicit overwrite confirmation.",
+    title: "Sync MyWorkbench to all SSH servers",
+    description: "Sync the local MyWorkbench orchestration files to the selected saved SSH servers. Requires explicit overwrite confirmation.",
     inputSchema: z.object({ serverIds: z.array(z.string().uuid()).min(1).max(50), confirmOverwrite: z.literal(true) }).strict(),
     annotations: { destructiveHint: true, idempotentHint: true, openWorldHint: true, readOnlyHint: false },
   }, async ({ serverIds, confirmOverwrite: _confirmOverwrite }) => {
@@ -284,7 +277,7 @@ function createMcpServer() {
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, async ({ batchId }) => {
     const result = getSshSyncBatch(batchId);
-    const message = result.status === "unknown" ? "The sync batch status is no longer available; inspect remote plugin state before retrying." : `Sync batch is ${result.status}.`;
+    const message = result.status === "unknown" ? "The sync batch status is no longer available. Inspect the remote deployment before retrying." : `Sync batch is ${result.status}.`;
     return { content: [{ type: "text", text: message }], structuredContent: result };
   });
 

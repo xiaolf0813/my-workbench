@@ -10,7 +10,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 const pluginRoot = fileURLToPath(new URL("..", import.meta.url));
 const fixtureHome = fileURLToPath(new URL("./fixtures/codex-home", import.meta.url));
 
-test("stdio server exposes the profile tools and the MCP Apps resource", async () => {
+test("stdio server exposes per-agent model editing, SSH tools and the MCP Apps resource", async () => {
   const manifest = JSON.parse(await fs.readFile(path.join(pluginRoot, "mcp.json"), "utf8"));
   const serverConfig = manifest.mcpServers["subagent-config"];
   const serverEntryPoint = serverConfig.args[0].replace("${PLUGIN_ROOT}", pluginRoot);
@@ -22,6 +22,8 @@ test("stdio server exposes the profile tools and the MCP Apps resource", async (
   // node_modules may be required by the bundled server at runtime.
   const isolatedRoot = await fs.mkdtemp(path.join(os.tmpdir(), "subagent-config-runtime-"));
   const isolatedRuntime = path.join(isolatedRoot, "runtime");
+  const isolatedHome = path.join(isolatedRoot, "codex-home");
+  await fs.cp(fixtureHome, isolatedHome, { recursive: true });
   await fs.mkdir(isolatedRuntime);
   await fs.copyFile(serverEntryPoint, path.join(isolatedRuntime, "server.mjs"));
   await fs.copyFile(
@@ -34,7 +36,7 @@ test("stdio server exposes the profile tools and the MCP Apps resource", async (
     command: process.execPath,
     args: [path.join(isolatedRuntime, "server.mjs")],
     cwd: isolatedRoot,
-    env: { ...process.env, CODEX_HOME: fixtureHome },
+    env: { ...process.env, CODEX_HOME: isolatedHome, CODEX_CLI_PATH: path.join(isolatedRoot, "missing-codex") },
   });
 
   try {
@@ -42,14 +44,14 @@ test("stdio server exposes the profile tools and the MCP Apps resource", async (
     const tools = await client.listTools();
     assert.deepEqual(
       tools.tools.map((tool) => tool.name).sort(),
-      ["get_agent_configurations", "get_model_configuration", "list_models", "save_model_configuration"],
+      ["begin_ssh_password_entry", "check_ssh_codex_target", "delete_ssh_server", "get_agent_configurations", "get_ssh_servers", "get_ssh_sync_batch", "list_models", "open_subagent_config", "save_ssh_server", "sync_subagent_config_to_all_ssh", "sync_subagent_config_to_ssh", "update_agent_model"],
     );
     const sidebarTool = tools.tools.find((tool) => tool.name === "open_subagent_config");
-    assert.equal(sidebarTool.title, "Subagent Config");
+    assert.equal(sidebarTool.title, "Open Subagent Config");
     assert.deepEqual(sidebarTool._meta?.["openai/ui"]?.entrypoints, [{ type: "global" }]);
 
     const resources = await client.listResources();
-    const appResource = resources.resources.find((resource) => resource.uri === "ui://subagent-config/v18.html");
+    const appResource = resources.resources.find((resource) => resource.uri === "ui://subagent-config/v22.html");
     assert.ok(appResource);
     const component = await client.readResource({ uri: appResource.uri });
     assert.equal(component.contents[0]?.mimeType, "text/html;profile=mcp-app");
@@ -60,31 +62,29 @@ test("stdio server exposes the profile tools and the MCP Apps resource", async (
     const componentHtml = component.contents[0]?.text ?? "";
     assert.match(componentHtml, /Subagent Config/);
     assert.match(componentHtml, /ui\/notifications\/tool-input/);
-    assert.match(componentHtml, /Add backup model/);
-    assert.match(componentHtml, /Agent profiles/);
+    assert.match(componentHtml, /Inherit from current session/);
+    assert.doesNotMatch(componentHtml, /save_model_configuration/);
 
     const models = await client.callTool({ name: "list_models", arguments: {} });
-    assert.equal(models.isError, undefined);
-    assert.equal(models.structuredContent.allowCustomSlug, false);
-    assert.equal(models.structuredContent.models.every((model) => model.available === null), true);
+    assert.equal(models.isError, true);
+    assert.match(models.content[0].text, /current Codex model list/);
 
     const snapshot = await client.callTool({ name: "get_agent_configurations", arguments: {} });
     assert.equal(snapshot.isError, undefined);
     assert.ok(Array.isArray(snapshot.structuredContent.agents));
 
-    const profileConfig = await client.callTool({ name: "get_model_configuration", arguments: {} });
-    assert.equal(profileConfig.structuredContent.configuration.agents.developer, "auto");
-
-    const secret = "developer-instructions-must-not-leak";
-    const rejected = await client.callTool({
-      name: "save_model_configuration",
+    const planner = snapshot.structuredContent.agents.find((agent) => agent.id === "personal:planner");
+    const saved = await client.callTool({
+      name: "update_agent_model",
       arguments: {
-        fileRevision: profileConfig.structuredContent.fileRevision,
-        configuration: { schemaVersion: 1, profiles: {}, agents: {}, secret },
+        agentId: planner.id,
+        fileRevision: planner.fileRevision,
+        model: null,
+        modelReasoningEffort: null,
       },
     });
-    assert.equal(rejected.isError, true);
-    assert.equal(JSON.stringify(rejected).includes(secret), false);
+    assert.equal(saved.structuredContent.saved, true);
+    assert.doesNotMatch(await fs.readFile(path.join(isolatedHome, "agents", "planner.toml"), "utf8"), /^model\s*=/m);
   } finally {
     await client.close();
     await fs.rm(isolatedRoot, { recursive: true, force: true });

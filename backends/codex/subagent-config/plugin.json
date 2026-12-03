@@ -1,15 +1,15 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "subagent-config",
-  "version": "0.2.14",
-  "description": "Configure Codex subagent models and sync Subagent Config to remote Codex over SSH.",
+  "version": "0.2.15",
+  "description": "Configure Codex subagent models and sync MyWorkbench orchestration over SSH.",
   "license": "MIT",
   "extensions": {
     "com.openai": {
       "interface": {
         "displayName": "Subagent Config",
         "shortDescription": "Configure subagent models and sync to remote Codex.",
-        "longDescription": "Scan personal and current-project Codex custom agent TOML files, edit model profiles, and sync this plugin and its model profiles to a user-selected SSH Codex host.",
+        "longDescription": "Choose models for Codex custom agents and sync the MyWorkbench orchestration files to remote Codex hosts over SSH.",
         "developerName": "xiaolf",
         "category": "Productivity",
         "composerIcon": "./assets/icon.png",

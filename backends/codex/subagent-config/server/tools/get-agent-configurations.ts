@@ -6,5 +6,5 @@ export async function getAgentConfigurationsTool(input: { projectRoot?: string }
   const resolver = new PathResolver(null, input.projectRoot);
   const result = await getAgentConfigurations(resolver);
   rememberScan(resolver, result.agents);
-  return result;
+  return { ...result, projectRoot: resolver.projectRoot };
 }

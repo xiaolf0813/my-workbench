@@ -70,12 +70,12 @@ npx my-workbench --upgrade   # compare deployed versions with the npm latest
 
 - 当前生效的全局 AGENTS 文件：`AGENTS.override.md` 含有用户指令时在其中维护一个带标记的加载块，否则维护在 `AGENTS.md`；块外用户内容原样保留。该加载块指向 `my-workbench-orchestrator.md`，避免完整策略挤占 AGENTS.md 自动发现的大小预算。
 - `agents/*.toml`：十个原生专家子智能体，使用 `name`、`description`、`developer_instructions`，由共享提示词和 Codex 专属 roster 组装。源码不固定模型。
-- `my-workbench-plugin-marketplace/`：包含 **Subagent Config** 的离线本地 marketplace；提供桌面侧栏配置页，设置模型档位及智能体档位。部署通过 `codex plugin` 注册插件。
+- `my-workbench-plugin-marketplace/`：包含 **Subagent Config** 的离线本地 marketplace，提供桌面侧栏配置页，可为每个子智能体选择模型。部署通过 `codex plugin` 注册插件。
 - `my-workbench-solutions/`：每次安装刷新的平台指南。
 
 仅用户级，按需启用，不下载、不写项目文件；要求 PATH 中存在 Node.js 以及支持 `codex plugin` 的 Codex CLI。已有智能体文件默认跳过；`--force` 保留子智能体顶层的 `model`、`model_reasoning_effort`、`model_reasoning_summary`、`model_verbosity` 设置，而当前生效的 AGENTS 加载块、内置 marketplace 与插件运行时每次部署都会刷新。插件注册通过官方 CLI 完成，由该 CLI 管理必要的 `config.toml` 变更；注册失败会恢复部署前的受管文件、`config.toml` 与插件缓存，也不会写入 CODEX_HOME 本地版本戳。成功后需要重启 ChatGPT / Codex。用户设置禁用子智能体时仍可能无法委派。职责指令不会授予工具权限，也不会建立独立沙箱。
 
-重启后从 ChatGPT 左侧边栏打开 **Subagent Config**。保存时才创建用户所有的 `<CODEX_HOME>/my-workbench-config.json`，其中包含 `fast`、`standard`、`deep`、`perceptive` 档位的有序备选模型，以及每个智能体的档位。`developer` 默认使用 `auto`。仓库不预设具体模型。首次保存会备份并清除受管智能体 TOML 中的直接模型设置，使派发时的模型选择生效。
+重启后从 ChatGPT 左侧边栏打开 **Subagent Config**。给每个子智能体直接选择 Codex 当前模型列表中的模型，也可继承会话模型。保存后写入该子智能体的 TOML。SSH 同步只复制 MyWorkbench 编排文件，包含已保存的模型选择。
 
 格式及发现规则依据 OpenAI 官方文档：[自定义智能体](https://learn.chatgpt.com/docs/agent-configuration/subagents)、[AGENTS.md](https://learn.chatgpt.com/docs/agent-configuration/agents-md)。
 

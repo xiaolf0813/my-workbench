@@ -68,12 +68,12 @@ Every install is user-level and applies to every session, whatever directory you
 
 - active global AGENTS file — deployment maintains one marked loader block in `AGENTS.override.md` when that file contains user instructions, otherwise in `AGENTS.md`; all surrounding user content is preserved. The block loads `my-workbench-orchestrator.md`, keeping the full policy outside the automatic AGENTS.md size budget.
 - `agents/*.toml` — ten specialists with native `name`, `description`, and `developer_instructions`, assembled from shared prompts and the Codex roster. The source pins no model.
-- `my-workbench-plugin-marketplace/` — an offline local marketplace containing **Subagent Config**, which provides a desktop sidebar page for model profiles and agent assignments. Deployment registers the marketplace and plugin through `codex plugin`.
+- `my-workbench-plugin-marketplace/` — an offline local marketplace containing **Subagent Config**, a desktop sidebar page for choosing each agent's model. Deployment registers the marketplace and plugin through `codex plugin`.
 - `my-workbench-solutions/` — the platform guides, refreshed on every install.
 
 User-level only, opt-in, with no downloads or project writes. Node.js and a Codex CLI that supports `codex plugin` are required. Existing agent files skip unless `--force`; force preserves the agents' top-level `model`, `model_reasoning_effort`, `model_reasoning_summary`, and `model_verbosity` settings, while the active AGENTS loader block, bundled marketplace and plugin runtime refresh on every deployment. Plugin registration uses the official CLI, which owns the necessary `config.toml` changes. A registration failure restores the pre-deployment managed files, `config.toml`, and plugin cache and does not write the CODEX_HOME-local version stamp. Restart ChatGPT / Codex after success. Disabling subagents in your own settings can still prevent dispatch. Role instructions do not grant tools or create a separate sandbox.
 
-After restart, open **Subagent Config** from the ChatGPT sidebar. Saving creates the user-owned `<CODEX_HOME>/my-workbench-config.json` with ordered candidates for `fast`, `standard`, `deep`, and `perceptive` and a profile assignment for each agent. `developer` defaults to `auto`. The repository ships no model selections. The first save backs up and removes direct model pins from managed agent TOMLs so dispatch-time selection can apply.
+After restart, open **Subagent Config** from the ChatGPT sidebar. Choose a model from Codex's current list for each agent, or inherit the session model. Saving updates the agent's TOML. SSH Sync copies only the MyWorkbench orchestration files, including saved model choices.
 
 Schema and discovery follow official OpenAI documentation: [custom agents](https://learn.chatgpt.com/docs/agent-configuration/subagents), [AGENTS.md](https://learn.chatgpt.com/docs/agent-configuration/agents-md).
 

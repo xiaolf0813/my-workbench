@@ -6546,7 +6546,7 @@ var require_keyParser = __commonJS({
     var {
       createDecipheriv: createDecipheriv2,
       createECDH,
-      createHash: createHash4,
+      createHash: createHash3,
       createHmac: createHmac3,
       createSign,
       createVerify,
@@ -7234,11 +7234,11 @@ ${formatted}-----END ${type} KEY-----`;
                 );
               }
               const ivSlice = bufferSlice(cipherIV, 0, 8);
-              let cipherKey = createHash4("md5").update(passphrase).update(ivSlice).digest();
+              let cipherKey = createHash3("md5").update(passphrase).update(ivSlice).digest();
               while (cipherKey.length < encInfo.keyLen) {
                 cipherKey = combineBuffers(
                   cipherKey,
-                  createHash4("md5").update(cipherKey).update(passphrase).update(ivSlice).digest()
+                  createHash3("md5").update(cipherKey).update(passphrase).update(ivSlice).digest()
                 );
               }
               if (cipherKey.length > encInfo.keyLen)
@@ -7403,8 +7403,8 @@ ${formatted}-----END ${type} KEY-----`;
         if (encrypted) {
           const encInfo = CIPHER_INFO[cipherName];
           let cipherKey = combineBuffers(
-            createHash4("sha1").update(PPK_PP1).update(passphrase).digest(),
-            createHash4("sha1").update(PPK_PP2).update(passphrase).digest()
+            createHash3("sha1").update(PPK_PP1).update(passphrase).digest(),
+            createHash3("sha1").update(PPK_PP2).update(passphrase).digest()
           );
           if (cipherKey.length > encInfo.keyLen)
             cipherKey = bufferSlice(cipherKey, 0, encInfo.keyLen);
@@ -7444,7 +7444,7 @@ ${formatted}-----END ${type} KEY-----`;
           passphrase = EMPTY_PASSPHRASE;
         const calcMAC = createHmac3(
           "sha1",
-          createHash4("sha1").update("putty-private-key-file-mac-key").update(passphrase).digest()
+          createHash3("sha1").update("putty-private-key-file-mac-key").update(passphrase).digest()
         ).update(macData).digest("hex");
         if (calcMAC !== mac5) {
           if (encrypted) {
@@ -8088,11 +8088,11 @@ var require_agent = __commonJS({
       };
     })();
     var WINDOWS_PIPE_REGEX = /^[/\\][/\\]\.[/\\]pipe[/\\].+/;
-    function createAgent(path10) {
-      if (process.platform === "win32" && !WINDOWS_PIPE_REGEX.test(path10)) {
-        return path10 === "pageant" ? new PageantAgent() : new CygwinAgent(path10);
+    function createAgent(path11) {
+      if (process.platform === "win32" && !WINDOWS_PIPE_REGEX.test(path11)) {
+        return path11 === "pageant" ? new PageantAgent() : new CygwinAgent(path11);
       }
-      return new OpenSSHAgent(path10);
+      return new OpenSSHAgent(path11);
     }
     var AgentProtocol = (() => {
       const SSH_AGENTC_REQUEST_IDENTITIES = 11;
@@ -9766,7 +9766,7 @@ var require_kex = __commonJS({
       createDiffieHellman,
       createDiffieHellmanGroup,
       createECDH,
-      createHash: createHash4,
+      createHash: createHash3,
       createPublicKey,
       diffieHellman,
       generateKeyPairSync,
@@ -10192,7 +10192,7 @@ var require_kex = __commonJS({
               DISCONNECT_REASON.KEY_EXCHANGE_FAILED
             );
           }
-          const hash3 = createHash4(this.hashName);
+          const hash3 = createHash3(this.hashName);
           hashString(hash3, isServer ? this._remoteIdentRaw : this._identRaw);
           hashString(hash3, isServer ? this._identRaw : this._remoteIdentRaw);
           hashString(hash3, isServer ? this._remoteKexinit : this._kexinit);
@@ -11200,9 +11200,9 @@ var require_kex = __commonJS({
     function generateKEXVal(len, hashName, secret, exchangeHash, sessionID, char) {
       let ret;
       if (len) {
-        let digest = createHash4(hashName).update(secret).update(exchangeHash).update(char).update(sessionID).digest();
+        let digest = createHash3(hashName).update(secret).update(exchangeHash).update(char).update(sessionID).digest();
         while (digest.length < len) {
-          const chunk = createHash4(hashName).update(secret).update(exchangeHash).update(digest).digest();
+          const chunk = createHash3(hashName).update(secret).update(exchangeHash).update(digest).digest();
           const extended2 = Buffer.allocUnsafe(digest.length + chunk.length);
           extended2.set(digest, 0);
           extended2.set(chunk, digest.length);
@@ -13067,8 +13067,8 @@ var require_SFTP = __commonJS({
   "node_modules/ssh2/lib/protocol/SFTP.js"(exports, module) {
     "use strict";
     var EventEmitter = __require("events");
-    var fs2 = __require("fs");
-    var { constants: constants2 } = fs2;
+    var fs3 = __require("fs");
+    var { constants: constants2 } = fs3;
     var {
       Readable: ReadableStream2,
       Writable: WritableStream
@@ -13336,17 +13336,17 @@ var require_SFTP = __commonJS({
       // ===========================================================================
       // Client-specific ===========================================================
       // ===========================================================================
-      createReadStream(path10, options) {
+      createReadStream(path11, options) {
         if (this.server)
           throw new Error("Client-only method called in server mode");
-        return new ReadStream(this, path10, options);
+        return new ReadStream(this, path11, options);
       }
-      createWriteStream(path10, options) {
+      createWriteStream(path11, options) {
         if (this.server)
           throw new Error("Client-only method called in server mode");
-        return new WriteStream(this, path10, options);
+        return new WriteStream(this, path11, options);
       }
-      open(path10, flags_, attrs, cb) {
+      open(path11, flags_, attrs, cb) {
         if (this.server)
           throw new Error("Client-only method called in server mode");
         if (typeof attrs === "function") {
@@ -13365,7 +13365,7 @@ var require_SFTP = __commonJS({
           attrsFlags = attrs.flags;
           attrsLen = attrs.nb;
         }
-        const pathLen = Buffer.byteLength(path10);
+        const pathLen = Buffer.byteLength(path11);
         let p = 9;
         const buf = Buffer.allocUnsafe(4 + 1 + 4 + 4 + pathLen + 4 + 4 + attrsLen);
         writeUInt32BE(buf, buf.length - 4, 0);
@@ -13373,7 +13373,7 @@ var require_SFTP = __commonJS({
         const reqid = this._writeReqid = this._writeReqid + 1 & MAX_REQID;
         writeUInt32BE(buf, reqid, 5);
         writeUInt32BE(buf, pathLen, p);
-        buf.utf8Write(path10, p += 4, pathLen);
+        buf.utf8Write(path11, p += 4, pathLen);
         writeUInt32BE(buf, flags, p += pathLen);
         writeUInt32BE(buf, attrsFlags, p += 4);
         if (attrsLen) {
@@ -13497,14 +13497,14 @@ var require_SFTP = __commonJS({
       fastGet(remotePath, localPath, opts, cb) {
         if (this.server)
           throw new Error("Client-only method called in server mode");
-        fastXfer(this, fs2, remotePath, localPath, opts, cb);
+        fastXfer(this, fs3, remotePath, localPath, opts, cb);
       }
       fastPut(localPath, remotePath, opts, cb) {
         if (this.server)
           throw new Error("Client-only method called in server mode");
-        fastXfer(fs2, this, localPath, remotePath, opts, cb);
+        fastXfer(fs3, this, localPath, remotePath, opts, cb);
       }
-      readFile(path10, options, callback_) {
+      readFile(path11, options, callback_) {
         if (this.server)
           throw new Error("Client-only method called in server mode");
         let callback;
@@ -13577,13 +13577,13 @@ var require_SFTP = __commonJS({
             return callback && callback(er, buffer);
           });
         };
-        this.open(path10, flag, 438, (er, handle_) => {
+        this.open(path11, flag, 438, (er, handle_) => {
           if (er)
             return callback && callback(er);
           handle2 = handle_;
           const tryStat = (er2, st) => {
             if (er2) {
-              this.stat(path10, (er_, st_) => {
+              this.stat(path11, (er_, st_) => {
                 if (er_) {
                   return this.close(handle2, () => {
                     callback && callback(er2);
@@ -13604,7 +13604,7 @@ var require_SFTP = __commonJS({
           this.fstat(handle2, tryStat);
         });
       }
-      writeFile(path10, data, options, callback_) {
+      writeFile(path11, data, options, callback_) {
         if (this.server)
           throw new Error("Client-only method called in server mode");
         let callback;
@@ -13623,7 +13623,7 @@ var require_SFTP = __commonJS({
         if (options.encoding && !Buffer.isEncoding(options.encoding))
           throw new Error(`Unknown encoding: ${options.encoding}`);
         const flag = options.flag || "w";
-        this.open(path10, flag, options.mode, (openErr, handle2) => {
+        this.open(path11, flag, options.mode, (openErr, handle2) => {
           if (openErr) {
             callback && callback(openErr);
           } else {
@@ -13632,7 +13632,7 @@ var require_SFTP = __commonJS({
             if (position === null) {
               const tryStat = (er, st) => {
                 if (er) {
-                  this.stat(path10, (er_, st_) => {
+                  this.stat(path11, (er_, st_) => {
                     if (er_) {
                       return this.close(handle2, () => {
                         callback && callback(er);
@@ -13651,7 +13651,7 @@ var require_SFTP = __commonJS({
           }
         });
       }
-      appendFile(path10, data, options, callback_) {
+      appendFile(path11, data, options, callback_) {
         if (this.server)
           throw new Error("Client-only method called in server mode");
         let callback;
@@ -13669,12 +13669,12 @@ var require_SFTP = __commonJS({
           throw new TypeError("Bad arguments");
         if (!options.flag)
           options = Object.assign({ flag: "a" }, options);
-        this.writeFile(path10, data, options, callback);
+        this.writeFile(path11, data, options, callback);
       }
-      exists(path10, cb) {
+      exists(path11, cb) {
         if (this.server)
           throw new Error("Client-only method called in server mode");
-        this.stat(path10, (err) => {
+        this.stat(path11, (err) => {
           cb && cb(err ? false : true);
         });
       }
@@ -13717,7 +13717,7 @@ var require_SFTP = __commonJS({
           `SFTP: Outbound: ${isBuffered ? "Buffered" : "Sending"} RENAME`
         );
       }
-      mkdir(path10, attrs, cb) {
+      mkdir(path11, attrs, cb) {
         if (this.server)
           throw new Error("Client-only method called in server mode");
         let flags = 0;
@@ -13731,7 +13731,7 @@ var require_SFTP = __commonJS({
           flags = attrs.flags;
           attrsLen = attrs.nb;
         }
-        const pathLen = Buffer.byteLength(path10);
+        const pathLen = Buffer.byteLength(path11);
         let p = 9;
         const buf = Buffer.allocUnsafe(4 + 1 + 4 + 4 + pathLen + 4 + attrsLen);
         writeUInt32BE(buf, buf.length - 4, 0);
@@ -13739,7 +13739,7 @@ var require_SFTP = __commonJS({
         const reqid = this._writeReqid = this._writeReqid + 1 & MAX_REQID;
         writeUInt32BE(buf, reqid, 5);
         writeUInt32BE(buf, pathLen, p);
-        buf.utf8Write(path10, p += 4, pathLen);
+        buf.utf8Write(path11, p += 4, pathLen);
         writeUInt32BE(buf, flags, p += pathLen);
         if (attrsLen) {
           p += 4;
@@ -13755,10 +13755,10 @@ var require_SFTP = __commonJS({
           `SFTP: Outbound: ${isBuffered ? "Buffered" : "Sending"} MKDIR`
         );
       }
-      rmdir(path10, cb) {
+      rmdir(path11, cb) {
         if (this.server)
           throw new Error("Client-only method called in server mode");
-        const pathLen = Buffer.byteLength(path10);
+        const pathLen = Buffer.byteLength(path11);
         let p = 9;
         const buf = Buffer.allocUnsafe(4 + 1 + 4 + 4 + pathLen);
         writeUInt32BE(buf, buf.length - 4, 0);
@@ -13766,7 +13766,7 @@ var require_SFTP = __commonJS({
         const reqid = this._writeReqid = this._writeReqid + 1 & MAX_REQID;
         writeUInt32BE(buf, reqid, 5);
         writeUInt32BE(buf, pathLen, p);
-        buf.utf8Write(path10, p += 4, pathLen);
+        buf.utf8Write(path11, p += 4, pathLen);
         this._requests[reqid] = { cb };
         const isBuffered = sendOrBuffer(this, buf);
         this._debug && this._debug(
@@ -13856,10 +13856,10 @@ var require_SFTP = __commonJS({
           `SFTP: Outbound: ${isBuffered ? "Buffered" : "Sending"} FSTAT`
         );
       }
-      stat(path10, cb) {
+      stat(path11, cb) {
         if (this.server)
           throw new Error("Client-only method called in server mode");
-        const pathLen = Buffer.byteLength(path10);
+        const pathLen = Buffer.byteLength(path11);
         let p = 9;
         const buf = Buffer.allocUnsafe(4 + 1 + 4 + 4 + pathLen);
         writeUInt32BE(buf, buf.length - 4, 0);
@@ -13867,17 +13867,17 @@ var require_SFTP = __commonJS({
         const reqid = this._writeReqid = this._writeReqid + 1 & MAX_REQID;
         writeUInt32BE(buf, reqid, 5);
         writeUInt32BE(buf, pathLen, p);
-        buf.utf8Write(path10, p += 4, pathLen);
+        buf.utf8Write(path11, p += 4, pathLen);
         this._requests[reqid] = { cb };
         const isBuffered = sendOrBuffer(this, buf);
         this._debug && this._debug(
           `SFTP: Outbound: ${isBuffered ? "Buffered" : "Sending"} STAT`
         );
       }
-      lstat(path10, cb) {
+      lstat(path11, cb) {
         if (this.server)
           throw new Error("Client-only method called in server mode");
-        const pathLen = Buffer.byteLength(path10);
+        const pathLen = Buffer.byteLength(path11);
         let p = 9;
         const buf = Buffer.allocUnsafe(4 + 1 + 4 + 4 + pathLen);
         writeUInt32BE(buf, buf.length - 4, 0);
@@ -13885,17 +13885,17 @@ var require_SFTP = __commonJS({
         const reqid = this._writeReqid = this._writeReqid + 1 & MAX_REQID;
         writeUInt32BE(buf, reqid, 5);
         writeUInt32BE(buf, pathLen, p);
-        buf.utf8Write(path10, p += 4, pathLen);
+        buf.utf8Write(path11, p += 4, pathLen);
         this._requests[reqid] = { cb };
         const isBuffered = sendOrBuffer(this, buf);
         this._debug && this._debug(
           `SFTP: Outbound: ${isBuffered ? "Buffered" : "Sending"} LSTAT`
         );
       }
-      opendir(path10, cb) {
+      opendir(path11, cb) {
         if (this.server)
           throw new Error("Client-only method called in server mode");
-        const pathLen = Buffer.byteLength(path10);
+        const pathLen = Buffer.byteLength(path11);
         let p = 9;
         const buf = Buffer.allocUnsafe(4 + 1 + 4 + 4 + pathLen);
         writeUInt32BE(buf, buf.length - 4, 0);
@@ -13903,14 +13903,14 @@ var require_SFTP = __commonJS({
         const reqid = this._writeReqid = this._writeReqid + 1 & MAX_REQID;
         writeUInt32BE(buf, reqid, 5);
         writeUInt32BE(buf, pathLen, p);
-        buf.utf8Write(path10, p += 4, pathLen);
+        buf.utf8Write(path11, p += 4, pathLen);
         this._requests[reqid] = { cb };
         const isBuffered = sendOrBuffer(this, buf);
         this._debug && this._debug(
           `SFTP: Outbound: ${isBuffered ? "Buffered" : "Sending"} OPENDIR`
         );
       }
-      setstat(path10, attrs, cb) {
+      setstat(path11, attrs, cb) {
         if (this.server)
           throw new Error("Client-only method called in server mode");
         let flags = 0;
@@ -13922,7 +13922,7 @@ var require_SFTP = __commonJS({
         } else if (typeof attrs === "function") {
           cb = attrs;
         }
-        const pathLen = Buffer.byteLength(path10);
+        const pathLen = Buffer.byteLength(path11);
         let p = 9;
         const buf = Buffer.allocUnsafe(4 + 1 + 4 + 4 + pathLen + 4 + attrsLen);
         writeUInt32BE(buf, buf.length - 4, 0);
@@ -13930,7 +13930,7 @@ var require_SFTP = __commonJS({
         const reqid = this._writeReqid = this._writeReqid + 1 & MAX_REQID;
         writeUInt32BE(buf, reqid, 5);
         writeUInt32BE(buf, pathLen, p);
-        buf.utf8Write(path10, p += 4, pathLen);
+        buf.utf8Write(path11, p += 4, pathLen);
         writeUInt32BE(buf, flags, p += pathLen);
         if (attrsLen) {
           p += 4;
@@ -13990,8 +13990,8 @@ var require_SFTP = __commonJS({
           mtime: toUnixTimestamp(mtime)
         }, cb);
       }
-      utimes(path10, atime, mtime, cb) {
-        return this.setstat(path10, {
+      utimes(path11, atime, mtime, cb) {
+        return this.setstat(path11, {
           atime: toUnixTimestamp(atime),
           mtime: toUnixTimestamp(mtime)
         }, cb);
@@ -14002,8 +14002,8 @@ var require_SFTP = __commonJS({
           gid
         }, cb);
       }
-      chown(path10, uid, gid, cb) {
-        return this.setstat(path10, {
+      chown(path11, uid, gid, cb) {
+        return this.setstat(path11, {
           uid,
           gid
         }, cb);
@@ -14013,15 +14013,15 @@ var require_SFTP = __commonJS({
           mode
         }, cb);
       }
-      chmod(path10, mode, cb) {
-        return this.setstat(path10, {
+      chmod(path11, mode, cb) {
+        return this.setstat(path11, {
           mode
         }, cb);
       }
-      readlink(path10, cb) {
+      readlink(path11, cb) {
         if (this.server)
           throw new Error("Client-only method called in server mode");
-        const pathLen = Buffer.byteLength(path10);
+        const pathLen = Buffer.byteLength(path11);
         let p = 9;
         const buf = Buffer.allocUnsafe(4 + 1 + 4 + 4 + pathLen);
         writeUInt32BE(buf, buf.length - 4, 0);
@@ -14029,7 +14029,7 @@ var require_SFTP = __commonJS({
         const reqid = this._writeReqid = this._writeReqid + 1 & MAX_REQID;
         writeUInt32BE(buf, reqid, 5);
         writeUInt32BE(buf, pathLen, p);
-        buf.utf8Write(path10, p += 4, pathLen);
+        buf.utf8Write(path11, p += 4, pathLen);
         this._requests[reqid] = {
           cb: (err, names) => {
             if (typeof cb !== "function")
@@ -14074,10 +14074,10 @@ var require_SFTP = __commonJS({
           `SFTP: Outbound: ${isBuffered ? "Buffered" : "Sending"} SYMLINK`
         );
       }
-      realpath(path10, cb) {
+      realpath(path11, cb) {
         if (this.server)
           throw new Error("Client-only method called in server mode");
-        const pathLen = Buffer.byteLength(path10);
+        const pathLen = Buffer.byteLength(path11);
         let p = 9;
         const buf = Buffer.allocUnsafe(4 + 1 + 4 + 4 + pathLen);
         writeUInt32BE(buf, buf.length - 4, 0);
@@ -14085,7 +14085,7 @@ var require_SFTP = __commonJS({
         const reqid = this._writeReqid = this._writeReqid + 1 & MAX_REQID;
         writeUInt32BE(buf, reqid, 5);
         writeUInt32BE(buf, pathLen, p);
-        buf.utf8Write(path10, p += 4, pathLen);
+        buf.utf8Write(path11, p += 4, pathLen);
         this._requests[reqid] = {
           cb: (err, names) => {
             if (typeof cb !== "function")
@@ -14130,13 +14130,13 @@ var require_SFTP = __commonJS({
           this._debug(`SFTP: Outbound: ${which} posix-rename@openssh.com`);
         }
       }
-      ext_openssh_statvfs(path10, cb) {
+      ext_openssh_statvfs(path11, cb) {
         if (this.server)
           throw new Error("Client-only method called in server mode");
         const ext = this._extensions["statvfs@openssh.com"];
         if (!ext || ext !== "2")
           throw new Error("Server does not support this extended request");
-        const pathLen = Buffer.byteLength(path10);
+        const pathLen = Buffer.byteLength(path11);
         let p = 9;
         const buf = Buffer.allocUnsafe(4 + 1 + 4 + 4 + 19 + 4 + pathLen);
         writeUInt32BE(buf, buf.length - 4, 0);
@@ -14146,7 +14146,7 @@ var require_SFTP = __commonJS({
         writeUInt32BE(buf, 19, p);
         buf.utf8Write("statvfs@openssh.com", p += 4, 19);
         writeUInt32BE(buf, pathLen, p += 19);
-        buf.utf8Write(path10, p += 4, pathLen);
+        buf.utf8Write(path11, p += 4, pathLen);
         this._requests[reqid] = { extended: "statvfs@openssh.com", cb };
         const isBuffered = sendOrBuffer(this, buf);
         if (this._debug) {
@@ -14232,7 +14232,7 @@ var require_SFTP = __commonJS({
           `SFTP: Outbound: ${isBuffered ? "Buffered" : "Sending"} fsync@openssh.com`
         );
       }
-      ext_openssh_lsetstat(path10, attrs, cb) {
+      ext_openssh_lsetstat(path11, attrs, cb) {
         if (this.server)
           throw new Error("Client-only method called in server mode");
         const ext = this._extensions["lsetstat@openssh.com"];
@@ -14247,7 +14247,7 @@ var require_SFTP = __commonJS({
         } else if (typeof attrs === "function") {
           cb = attrs;
         }
-        const pathLen = Buffer.byteLength(path10);
+        const pathLen = Buffer.byteLength(path11);
         let p = 9;
         const buf = Buffer.allocUnsafe(4 + 1 + 4 + 4 + 20 + 4 + pathLen + 4 + attrsLen);
         writeUInt32BE(buf, buf.length - 4, 0);
@@ -14257,7 +14257,7 @@ var require_SFTP = __commonJS({
         writeUInt32BE(buf, 20, p);
         buf.utf8Write("lsetstat@openssh.com", p += 4, 20);
         writeUInt32BE(buf, pathLen, p += 20);
-        buf.utf8Write(path10, p += 4, pathLen);
+        buf.utf8Write(path11, p += 4, pathLen);
         writeUInt32BE(buf, flags, p += pathLen);
         if (attrsLen) {
           p += 4;
@@ -14274,13 +14274,13 @@ var require_SFTP = __commonJS({
           this._debug(`SFTP: Outbound: ${status} lsetstat@openssh.com`);
         }
       }
-      ext_openssh_expandPath(path10, cb) {
+      ext_openssh_expandPath(path11, cb) {
         if (this.server)
           throw new Error("Client-only method called in server mode");
         const ext = this._extensions["expand-path@openssh.com"];
         if (ext !== "1")
           throw new Error("Server does not support this extended request");
-        const pathLen = Buffer.byteLength(path10);
+        const pathLen = Buffer.byteLength(path11);
         let p = 9;
         const buf = Buffer.allocUnsafe(4 + 1 + 4 + 4 + 23 + 4 + pathLen);
         writeUInt32BE(buf, buf.length - 4, 0);
@@ -14290,7 +14290,7 @@ var require_SFTP = __commonJS({
         writeUInt32BE(buf, 23, p);
         buf.utf8Write("expand-path@openssh.com", p += 4, 23);
         writeUInt32BE(buf, pathLen, p += 20);
-        buf.utf8Write(path10, p += 4, pathLen);
+        buf.utf8Write(path11, p += 4, pathLen);
         this._requests[reqid] = {
           cb: (err, names) => {
             if (typeof cb !== "function")
@@ -14763,13 +14763,13 @@ var require_SFTP = __commonJS({
             if (--left === 0)
               cb(err);
           };
-          if (srcHandle && (src === fs2 || src.outgoing.state === "open"))
+          if (srcHandle && (src === fs3 || src.outgoing.state === "open"))
             ++left;
-          if (dstHandle && (dst === fs2 || dst.outgoing.state === "open"))
+          if (dstHandle && (dst === fs3 || dst.outgoing.state === "open"))
             ++left;
-          if (srcHandle && (src === fs2 || src.outgoing.state === "open"))
+          if (srcHandle && (src === fs3 || src.outgoing.state === "open"))
             src.close(srcHandle, cbfinal);
-          if (dstHandle && (dst === fs2 || dst.outgoing.state === "open"))
+          if (dstHandle && (dst === fs3 || dst.outgoing.state === "open"))
             dst.close(dstHandle, cbfinal);
         } else {
           cb(err);
@@ -14785,7 +14785,7 @@ var require_SFTP = __commonJS({
           tryStat(null, { size: fileSize });
         function tryStat(err2, attrs) {
           if (err2) {
-            if (src !== fs2) {
+            if (src !== fs3) {
               src.stat(srcPath, (err_, attrs_) => {
                 if (err_)
                   return onerror(err2);
@@ -15568,12 +15568,12 @@ var require_SFTP = __commonJS({
       [REQUEST.LSTAT]: (sftp, payload) => {
         bufferParser.init(payload, 1);
         const reqID = bufferParser.readUInt32BE();
-        const path10 = bufferParser.readString(true);
+        const path11 = bufferParser.readString(true);
         bufferParser.clear();
-        if (path10 === void 0)
+        if (path11 === void 0)
           return doFatalSFTPError(sftp, "Malformed LSTAT packet");
         sftp._debug && sftp._debug(`SFTP: Inbound: Received LSTAT (id:${reqID})`);
-        if (!sftp.emit("LSTAT", reqID, path10)) {
+        if (!sftp.emit("LSTAT", reqID, path11)) {
           sftp.status(reqID, STATUS_CODE.OP_UNSUPPORTED);
         }
       },
@@ -15592,13 +15592,13 @@ var require_SFTP = __commonJS({
       [REQUEST.SETSTAT]: (sftp, payload) => {
         bufferParser.init(payload, 1);
         const reqID = bufferParser.readUInt32BE();
-        const path10 = bufferParser.readString(true);
+        const path11 = bufferParser.readString(true);
         const attrs = readAttrs(sftp._biOpt);
         bufferParser.clear();
         if (attrs === void 0)
           return doFatalSFTPError(sftp, "Malformed SETSTAT packet");
         sftp._debug && sftp._debug(`SFTP: Inbound: Received SETSTAT (id:${reqID})`);
-        if (!sftp.emit("SETSTAT", reqID, path10, attrs)) {
+        if (!sftp.emit("SETSTAT", reqID, path11, attrs)) {
           sftp.status(reqID, STATUS_CODE.OP_UNSUPPORTED);
         }
       },
@@ -15620,12 +15620,12 @@ var require_SFTP = __commonJS({
       [REQUEST.OPENDIR]: (sftp, payload) => {
         bufferParser.init(payload, 1);
         const reqID = bufferParser.readUInt32BE();
-        const path10 = bufferParser.readString(true);
+        const path11 = bufferParser.readString(true);
         bufferParser.clear();
-        if (path10 === void 0)
+        if (path11 === void 0)
           return doFatalSFTPError(sftp, "Malformed OPENDIR packet");
         sftp._debug && sftp._debug(`SFTP: Inbound: Received OPENDIR (id:${reqID})`);
-        if (!sftp.emit("OPENDIR", reqID, path10)) {
+        if (!sftp.emit("OPENDIR", reqID, path11)) {
           sftp.status(reqID, STATUS_CODE.OP_UNSUPPORTED);
         }
       },
@@ -15644,63 +15644,63 @@ var require_SFTP = __commonJS({
       [REQUEST.REMOVE]: (sftp, payload) => {
         bufferParser.init(payload, 1);
         const reqID = bufferParser.readUInt32BE();
-        const path10 = bufferParser.readString(true);
+        const path11 = bufferParser.readString(true);
         bufferParser.clear();
-        if (path10 === void 0)
+        if (path11 === void 0)
           return doFatalSFTPError(sftp, "Malformed REMOVE packet");
         sftp._debug && sftp._debug(`SFTP: Inbound: Received REMOVE (id:${reqID})`);
-        if (!sftp.emit("REMOVE", reqID, path10)) {
+        if (!sftp.emit("REMOVE", reqID, path11)) {
           sftp.status(reqID, STATUS_CODE.OP_UNSUPPORTED);
         }
       },
       [REQUEST.MKDIR]: (sftp, payload) => {
         bufferParser.init(payload, 1);
         const reqID = bufferParser.readUInt32BE();
-        const path10 = bufferParser.readString(true);
+        const path11 = bufferParser.readString(true);
         const attrs = readAttrs(sftp._biOpt);
         bufferParser.clear();
         if (attrs === void 0)
           return doFatalSFTPError(sftp, "Malformed MKDIR packet");
         sftp._debug && sftp._debug(`SFTP: Inbound: Received MKDIR (id:${reqID})`);
-        if (!sftp.emit("MKDIR", reqID, path10, attrs)) {
+        if (!sftp.emit("MKDIR", reqID, path11, attrs)) {
           sftp.status(reqID, STATUS_CODE.OP_UNSUPPORTED);
         }
       },
       [REQUEST.RMDIR]: (sftp, payload) => {
         bufferParser.init(payload, 1);
         const reqID = bufferParser.readUInt32BE();
-        const path10 = bufferParser.readString(true);
+        const path11 = bufferParser.readString(true);
         bufferParser.clear();
-        if (path10 === void 0)
+        if (path11 === void 0)
           return doFatalSFTPError(sftp, "Malformed RMDIR packet");
         sftp._debug && sftp._debug(`SFTP: Inbound: Received RMDIR (id:${reqID})`);
-        if (!sftp.emit("RMDIR", reqID, path10)) {
+        if (!sftp.emit("RMDIR", reqID, path11)) {
           sftp.status(reqID, STATUS_CODE.OP_UNSUPPORTED);
         }
       },
       [REQUEST.REALPATH]: (sftp, payload) => {
         bufferParser.init(payload, 1);
         const reqID = bufferParser.readUInt32BE();
-        const path10 = bufferParser.readString(true);
+        const path11 = bufferParser.readString(true);
         bufferParser.clear();
-        if (path10 === void 0)
+        if (path11 === void 0)
           return doFatalSFTPError(sftp, "Malformed REALPATH packet");
         sftp._debug && sftp._debug(
           `SFTP: Inbound: Received REALPATH (id:${reqID})`
         );
-        if (!sftp.emit("REALPATH", reqID, path10)) {
+        if (!sftp.emit("REALPATH", reqID, path11)) {
           sftp.status(reqID, STATUS_CODE.OP_UNSUPPORTED);
         }
       },
       [REQUEST.STAT]: (sftp, payload) => {
         bufferParser.init(payload, 1);
         const reqID = bufferParser.readUInt32BE();
-        const path10 = bufferParser.readString(true);
+        const path11 = bufferParser.readString(true);
         bufferParser.clear();
-        if (path10 === void 0)
+        if (path11 === void 0)
           return doFatalSFTPError(sftp, "Malformed STAT packet");
         sftp._debug && sftp._debug(`SFTP: Inbound: Received STAT (id:${reqID})`);
-        if (!sftp.emit("STAT", reqID, path10)) {
+        if (!sftp.emit("STAT", reqID, path11)) {
           sftp.status(reqID, STATUS_CODE.OP_UNSUPPORTED);
         }
       },
@@ -15720,14 +15720,14 @@ var require_SFTP = __commonJS({
       [REQUEST.READLINK]: (sftp, payload) => {
         bufferParser.init(payload, 1);
         const reqID = bufferParser.readUInt32BE();
-        const path10 = bufferParser.readString(true);
+        const path11 = bufferParser.readString(true);
         bufferParser.clear();
-        if (path10 === void 0)
+        if (path11 === void 0)
           return doFatalSFTPError(sftp, "Malformed READLINK packet");
         sftp._debug && sftp._debug(
           `SFTP: Inbound: Received READLINK (id:${reqID})`
         );
-        if (!sftp.emit("READLINK", reqID, path10)) {
+        if (!sftp.emit("READLINK", reqID, path11)) {
           sftp.status(reqID, STATUS_CODE.OP_UNSUPPORTED);
         }
       },
@@ -15798,7 +15798,7 @@ var require_SFTP = __commonJS({
     function roundUpToMultipleOf8(n) {
       return n + 7 & ~7;
     }
-    function ReadStream(sftp, path10, options) {
+    function ReadStream(sftp, path11, options) {
       if (options === void 0)
         options = {};
       else if (typeof options === "string")
@@ -15812,7 +15812,7 @@ var require_SFTP = __commonJS({
       options.emitClose = false;
       options.autoDestroy = false;
       ReadableStream2.call(this, options);
-      this.path = path10;
+      this.path = path11;
       this.flags = options.flags === void 0 ? "r" : options.flags;
       this.mode = options.mode === void 0 ? 438 : options.mode;
       this.start = options.start;
@@ -15943,7 +15943,7 @@ var require_SFTP = __commonJS({
       },
       configurable: true
     });
-    function WriteStream(sftp, path10, options) {
+    function WriteStream(sftp, path11, options) {
       if (options === void 0)
         options = {};
       else if (typeof options === "string")
@@ -15955,7 +15955,7 @@ var require_SFTP = __commonJS({
       options.emitClose = false;
       options.autoDestroy = false;
       WritableStream.call(this, options);
-      this.path = path10;
+      this.path = path11;
       this.flags = options.flags === void 0 ? "w" : options.flags;
       this.mode = options.mode === void 0 ? 438 : options.mode;
       this.start = options.start;
@@ -16637,7 +16637,7 @@ var require_client = __commonJS({
   "node_modules/ssh2/lib/client.js"(exports, module) {
     "use strict";
     var {
-      createHash: createHash4,
+      createHash: createHash3,
       getHashes,
       randomFillSync
     } = __require("crypto");
@@ -16694,7 +16694,7 @@ var require_client = __commonJS({
     var RE_OPENSSH = /^OpenSSH_(?:(?![0-4])\d)|(?:\d{2,})/;
     var noop = (err) => {
     };
-    var Client2 = class extends EventEmitter {
+    var Client = class extends EventEmitter {
       constructor() {
         super();
         this.config = {
@@ -16859,7 +16859,7 @@ var require_client = __commonJS({
           }
           hostVerifier = (key, verify) => {
             if (hashAlgo)
-              key = createHash4(hashAlgo).update(key).digest("hex");
+              key = createHash3(hashAlgo).update(key).digest("hex");
             const ret = hashCb(key, verify);
             if (ret !== void 0)
               verify(ret);
@@ -18437,7 +18437,7 @@ var require_client = __commonJS({
           return [["ssh-rsa", "sha1"]];
       }
     }
-    module.exports = Client2;
+    module.exports = Client;
   }
 });
 
@@ -18448,7 +18448,7 @@ var require_http_agents = __commonJS({
     var { Agent: HttpAgent } = __require("http");
     var { Agent: HttpsAgent } = __require("https");
     var { connect: tlsConnect } = __require("tls");
-    var Client2;
+    var Client;
     for (const ctor of [HttpAgent, HttpsAgent]) {
       class SSHAgent extends ctor {
         constructor(connectCfg, agentOptions) {
@@ -18461,9 +18461,9 @@ var require_http_agents = __commonJS({
           const srcPort = options && options.localPort || 0;
           const dstIP = options.host;
           const dstPort = options.port;
-          if (Client2 === void 0)
-            Client2 = require_client();
-          const client = new Client2();
+          if (Client === void 0)
+            Client = require_client();
+          const client = new Client();
           let triedForward = false;
           client.on("ready", () => {
             client.forwardOut(srcIP, srcPort, dstIP, dstPort, (err, stream) => {
@@ -18804,7 +18804,7 @@ var require_server = __commonJS({
               origDebug(`${debugPrefix}${msg}`);
             };
           }
-          new Client2(socket, hostKeys, ident, offer, debug, this, cfg);
+          new Client(socket, hostKeys, ident, offer, debug, this, cfg);
         }).on("error", (err) => {
           this.emit("error", err);
         }).on("listening", () => {
@@ -18844,7 +18844,7 @@ var require_server = __commonJS({
     };
     Server2.KEEPALIVE_CLIENT_INTERVAL = 15e3;
     Server2.KEEPALIVE_CLIENT_COUNT_MAX = 3;
-    var Client2 = class extends EventEmitter {
+    var Client = class extends EventEmitter {
       constructor(socket, hostKeys, ident, offer, debug, server, srvCfg) {
         super();
         let exchanges = 0;
@@ -19685,7 +19685,7 @@ var require_server = __commonJS({
       return a - b;
     }
     module.exports = Server2;
-    module.exports.IncomingClient = Client2;
+    module.exports.IncomingClient = Client;
   }
 });
 
@@ -20161,7 +20161,7 @@ var require_lib2 = __commonJS({
 
 // server/index.ts
 import { readFileSync as readFileSync6 } from "node:fs";
-import path9 from "node:path";
+import path10 from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // node_modules/@modelcontextprotocol/server/dist/chunk-vYduTEsO.mjs
@@ -21038,10 +21038,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path10) {
-  if (!path10)
+function getElementAtPath(obj, path11) {
+  if (!path11)
     return obj;
-  return path10.reduce((acc, key) => acc?.[key], obj);
+  return path11.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -21381,11 +21381,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path10, issues) {
+function prefixIssues(path11, issues) {
   return issues.map((iss) => {
     var _a5;
     (_a5 = iss).path ?? (_a5.path = []);
-    iss.path.unshift(path10);
+    iss.path.unshift(path11);
     return iss;
   });
 }
@@ -21847,16 +21847,16 @@ function flattenError(error112, mapper = (issue3) => issue3.message) {
 }
 function formatError(error112, mapper = (issue3) => issue3.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error113, path10 = []) => {
+  const processError = (error113, path11 = []) => {
     for (const issue3 of error113.issues) {
       if (issue3.code === "invalid_union" && issue3.errors.length) {
-        issue3.errors.map((issues) => processError({ issues }, [...path10, ...issue3.path]));
+        issue3.errors.map((issues) => processError({ issues }, [...path11, ...issue3.path]));
       } else if (issue3.code === "invalid_key") {
-        processError({ issues: issue3.issues }, [...path10, ...issue3.path]);
+        processError({ issues: issue3.issues }, [...path11, ...issue3.path]);
       } else if (issue3.code === "invalid_element") {
-        processError({ issues: issue3.issues }, [...path10, ...issue3.path]);
+        processError({ issues: issue3.issues }, [...path11, ...issue3.path]);
       } else {
-        const fullpath = [...path10, ...issue3.path];
+        const fullpath = [...path11, ...issue3.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue3));
         } else {
@@ -21895,17 +21895,17 @@ function formatError(error112, mapper = (issue3) => issue3.message) {
 }
 function treeifyError(error112, mapper = (issue3) => issue3.message) {
   const result = { errors: [] };
-  const processError = (error113, path10 = []) => {
+  const processError = (error113, path11 = []) => {
     var _a5;
     for (const issue3 of error113.issues) {
       if (issue3.code === "invalid_union" && issue3.errors.length) {
-        issue3.errors.map((issues) => processError({ issues }, [...path10, ...issue3.path]));
+        issue3.errors.map((issues) => processError({ issues }, [...path11, ...issue3.path]));
       } else if (issue3.code === "invalid_key") {
-        processError({ issues: issue3.issues }, [...path10, ...issue3.path]);
+        processError({ issues: issue3.issues }, [...path11, ...issue3.path]);
       } else if (issue3.code === "invalid_element") {
-        processError({ issues: issue3.issues }, [...path10, ...issue3.path]);
+        processError({ issues: issue3.issues }, [...path11, ...issue3.path]);
       } else {
-        const fullpath = [...path10, ...issue3.path];
+        const fullpath = [...path11, ...issue3.path];
         if (fullpath.length === 0) {
           result.errors.push(mapper(issue3));
           continue;
@@ -21944,8 +21944,8 @@ function treeifyError(error112, mapper = (issue3) => issue3.message) {
 }
 function toDotPath(_path) {
   const segs = [];
-  const path10 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
-  for (const seg of path10) {
+  const path11 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
+  for (const seg of path11) {
     if (typeof seg === "number")
       segs.push(`[${seg}]`);
     else if (typeof seg === "symbol")
@@ -39083,13 +39083,13 @@ function resolveRef(ref, ctx) {
   if (!ref.startsWith("#")) {
     throw new Error("External $ref is not supported, only local refs (#/...) are allowed");
   }
-  const path10 = ref.slice(1).split("/").filter(Boolean);
-  if (path10.length === 0) {
+  const path11 = ref.slice(1).split("/").filter(Boolean);
+  if (path11.length === 0) {
     return ctx.rootSchema;
   }
   const defsKey = ctx.version === "draft-2020-12" ? "$defs" : "definitions";
-  if (path10[0] === defsKey) {
-    const key = path10[1] === void 0 ? void 0 : decodeJSONPointerSegment(path10[1]);
+  if (path11[0] === defsKey) {
+    const key = path11[1] === void 0 ? void 0 : decodeJSONPointerSegment(path11[1]);
     if (!key || !ctx.defs[key]) {
       throw new Error(`Reference not found: ${ref}`);
     }
@@ -43517,9 +43517,9 @@ var rev2026Codec = {
     });
     const parsed = buildSchemas2026().RequestMetaEnvelopeSchema.safeParse(meta5);
     if (!parsed.success) for (const issue3 of parsed.error.issues) {
-      const path10 = issue3.path.map(String);
-      const key = path10.length > 0 ? path10.join(".") : "_meta";
-      if (path10.length === 1 && issues.some((existing) => existing.key === key && existing.problem === "missing")) continue;
+      const path11 = issue3.path.map(String);
+      const key = path11.length > 0 ? path11.join(".") : "_meta";
+      if (path11.length === 1 && issues.some((existing) => existing.key === key && existing.problem === "missing")) continue;
       issues.push({
         key,
         problem: issue3.message
@@ -43846,17 +43846,17 @@ function scanXMcpHeaderDeclarations(inputSchema) {
   const declarations = [];
   const seenLower = /* @__PURE__ */ new Map();
   let numberFault;
-  const visit2 = (node2, path10, reachable) => {
+  const visit2 = (node2, path11, reachable) => {
     if (node2 === null || typeof node2 !== "object") return void 0;
     const schema = node2;
     if (X_MCP_HEADER_KEY in schema) {
-      if (!reachable || path10.length === 0) return `${pathName(path10)}: x-mcp-header is only permitted on properties statically reachable via a chain of 'properties' keys (not under items, additionalProperties, oneOf/anyOf/allOf/not, if/then/else, or $ref)`;
+      if (!reachable || path11.length === 0) return `${pathName(path11)}: x-mcp-header is only permitted on properties statically reachable via a chain of 'properties' keys (not under items, additionalProperties, oneOf/anyOf/allOf/not, if/then/else, or $ref)`;
       const raw = schema[X_MCP_HEADER_KEY];
-      if (typeof raw !== "string" || raw.length === 0) return `${pathName(path10)}: x-mcp-header MUST be a non-empty string`;
-      if (!RFC9110_TOKEN.test(raw)) return `${pathName(path10)}: x-mcp-header '${raw}' is not a valid RFC 9110 token (no spaces, control characters or HTTP delimiters)`;
+      if (typeof raw !== "string" || raw.length === 0) return `${pathName(path11)}: x-mcp-header MUST be a non-empty string`;
+      if (!RFC9110_TOKEN.test(raw)) return `${pathName(path11)}: x-mcp-header '${raw}' is not a valid RFC 9110 token (no spaces, control characters or HTTP delimiters)`;
       const type = typeof schema.type === "string" ? schema.type : void 0;
       if (type === void 0 || !PERMITTED_X_MCP_HEADER_TYPES.has(type)) {
-        const fault$1 = `${pathName(path10)}: x-mcp-header is only permitted on primitive-typed properties (string, integer, boolean); got ${type ?? "<none>"}`;
+        const fault$1 = `${pathName(path11)}: x-mcp-header is only permitted on primitive-typed properties (string, integer, boolean); got ${type ?? "<none>"}`;
         if (type !== "number") return fault$1;
         numberFault ??= fault$1;
       }
@@ -43865,14 +43865,14 @@ function scanXMcpHeaderDeclarations(inputSchema) {
       if (prior !== void 0) return `x-mcp-header '${raw}' is not case-insensitively unique (also declared as '${prior}')`;
       seenLower.set(lower, raw);
       declarations.push({
-        path: path10,
+        path: path11,
         headerName: raw,
         type
       });
     }
     const properties = schema.properties;
     if (properties !== null && typeof properties === "object") for (const [key, child] of Object.entries(properties)) {
-      const fault$1 = visit2(child, [...path10, key], reachable);
+      const fault$1 = visit2(child, [...path11, key], reachable);
       if (fault$1 !== void 0) return fault$1;
     }
     for (const k of NON_REACHABLE_SUBSCHEMA_KEYWORDS) {
@@ -43880,7 +43880,7 @@ function scanXMcpHeaderDeclarations(inputSchema) {
       if (sub === void 0) continue;
       const branches = Array.isArray(sub) ? sub : sub !== null && typeof sub === "object" && OBJECT_VALUED_SUBSCHEMA_KEYWORDS.has(k) ? Object.values(sub) : [sub];
       for (const branch of branches) {
-        const fault$1 = visit2(branch, [...path10, `<${k}>`], false);
+        const fault$1 = visit2(branch, [...path11, `<${k}>`], false);
         if (fault$1 !== void 0) return fault$1;
       }
     }
@@ -43925,8 +43925,8 @@ var OBJECT_VALUED_SUBSCHEMA_KEYWORDS = /* @__PURE__ */ new Set([
   "$defs",
   "definitions"
 ]);
-function pathName(path10) {
-  return path10.length === 0 ? "<root>" : path10.join(".");
+function pathName(path11) {
+  return path11.length === 0 ? "<root>" : path11.join(".");
 }
 var HEADER_MISMATCH_ERROR_CODE = -32020;
 var INBOUND_VALIDATION_LADDER = [
@@ -44218,7 +44218,7 @@ var PROPERTY_KEYS_BY_TYPE = {
   array: shapeKeys([UntitledMultiSelectEnumSchemaSchema, TitledMultiSelectEnumSchemaSchema])
 };
 var SUPPORTED_STRING_FORMATS = new Set(StringSchemaSchema.shape.format.unwrap().options);
-function walkProperty(node2, path10, vendor, unsupported) {
+function walkProperty(node2, path11, vendor, unsupported) {
   if (!isJsonObject(node2)) return node2;
   const allowedKeys = typeof node2.type === "string" && Object.hasOwn(PROPERTY_KEYS_BY_TYPE, node2.type) ? PROPERTY_KEYS_BY_TYPE[node2.type] : void 0;
   if (allowedKeys === void 0) return node2;
@@ -44226,8 +44226,8 @@ function walkProperty(node2, path10, vendor, unsupported) {
   for (const [key, value] of Object.entries(node2)) if (allowedKeys.has(key) || isAnnotationOnlyJsonSchemaKeyword(key)) pruned[key] = value;
   else if (key === "pattern" && node2.type === "string" && typeof node2.format === "string") {
     if (!SUPPORTED_STRING_FORMATS.has(node2.format)) pruned[key] = value;
-    else if (typeof value !== "string" || !isLibraryFormatPattern(node2.format, value, vendor)) unsupported.push(`${path10}.${key}`);
-  } else unsupported.push(`${path10}.${key}`);
+    else if (typeof value !== "string" || !isLibraryFormatPattern(node2.format, value, vendor)) unsupported.push(`${path11}.${key}`);
+  } else unsupported.push(`${path11}.${key}`);
   return pruned;
 }
 function walkRequestedSchema(converted, vendor) {
@@ -44244,11 +44244,11 @@ function describeUnsupportedProperties(pruned, fallback) {
   const offenders = Object.entries(pruned.properties).filter(([, node2]) => !parseSchema(PrimitiveSchemaDefinitionSchema, node2).success).map(([name]) => `properties.${name}`);
   return offenders.length > 0 ? offenders.join(", ") : fallback;
 }
-function findDroppedConstraintPaths(original, parsed, path10 = "") {
-  if (Array.isArray(original) && Array.isArray(parsed)) return original.flatMap((item, index) => findDroppedConstraintPaths(item, parsed[index], `${path10}[${index}]`));
+function findDroppedConstraintPaths(original, parsed, path11 = "") {
+  if (Array.isArray(original) && Array.isArray(parsed)) return original.flatMap((item, index) => findDroppedConstraintPaths(item, parsed[index], `${path11}[${index}]`));
   if (!isJsonObject(original) || !isJsonObject(parsed)) return [];
   return Object.entries(original).flatMap(([key, value]) => {
-    const childPath = path10 ? `${path10}.${key}` : key;
+    const childPath = path11 ? `${path11}.${key}` : key;
     if (!Object.prototype.hasOwnProperty.call(parsed, key)) return isAnnotationOnlyJsonSchemaKeyword(key) ? [] : [childPath];
     return findDroppedConstraintPaths(value, parsed[key], childPath);
   });
@@ -48389,8 +48389,8 @@ var require_utils = /* @__PURE__ */ __commonJSMin(((exports, module) => {
     for (let i = 0; i < str.length; i++) if (str[i] === token) ind++;
     return ind;
   }
-  function removeDotSegments(path10) {
-    let input2 = path10;
+  function removeDotSegments(path11) {
+    let input2 = path11;
     const output2 = [];
     let nextSlash = -1;
     let len = 0;
@@ -48728,8 +48728,8 @@ var require_schemes = /* @__PURE__ */ __commonJSMin(((exports, module) => {
     }
     if (wsComponent.resourceName) {
       const queryIndex = wsComponent.resourceName.indexOf("?");
-      const path10 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
-      wsComponent.path = path10 && path10 !== "/" ? path10 : void 0;
+      const path11 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
+      wsComponent.path = path11 && path11 !== "/" ? path11 : void 0;
       wsComponent.query = queryIndex === -1 ? void 0 : wsComponent.resourceName.slice(queryIndex + 1);
       wsComponent.resourceName = void 0;
     }
@@ -49899,8 +49899,8 @@ var require_multipleOf = /* @__PURE__ */ __commonJSMin(((exports) => {
       const { gen, data, schemaCode, it } = cxt;
       const prec = it.opts.multipleOfPrecision;
       const res = gen.let("res");
-      const invalid2 = prec ? (0, codegen_1._)`Math.abs(Math.round(${res}) - ${res}) > 1e-${prec}` : (0, codegen_1._)`${res} !== parseInt(${res})`;
-      cxt.fail$data((0, codegen_1._)`(${schemaCode} === 0 || (${res} = ${data}/${schemaCode}, ${invalid2}))`);
+      const invalid3 = prec ? (0, codegen_1._)`Math.abs(Math.round(${res}) - ${res}) > 1e-${prec}` : (0, codegen_1._)`${res} !== parseInt(${res})`;
+      cxt.fail$data((0, codegen_1._)`(${schemaCode} === 0 || (${res} = ${data}/${schemaCode}, ${invalid3}))`);
     }
   };
   exports.default = def;
@@ -52832,11 +52832,11 @@ var require_dist = /* @__PURE__ */ __commonJSMin(((exports, module) => {
     if (!f) throw new Error(`Unknown format "${name}"`);
     return f;
   };
-  function addFormats2(ajv, list, fs2, exportName) {
+  function addFormats2(ajv, list, fs3, exportName) {
     var _a5;
     var _b;
     (_a5 = (_b = ajv.opts.code).formats) !== null && _a5 !== void 0 || (_b.formats = (0, codegen_1._)`require("ajv-formats/dist/formats").${exportName}`);
-    for (const f of list) ajv.addFormat(f, fs2[f]);
+    for (const f of list) ajv.addFormat(f, fs3[f]);
   }
   module.exports = exports = formatsPlugin;
   Object.defineProperty(exports, "__esModule", { value: true });
@@ -53368,9 +53368,9 @@ var Server = class extends Protocol {
       this._boundFromTransport = false;
       this._negotiatedProtocolVersion = void 0;
     }
-    const revision2 = perRequestClassificationOf(transport)?.revision;
-    if (revision2 !== void 0 && !this._servedModernEra() && SUPPORTED_MODERN_PROTOCOL_VERSIONS.includes(revision2) && modernProtocolVersions(this._supportedProtocolVersions).includes(revision2)) {
-      this._negotiatedProtocolVersion = revision2;
+    const revision = perRequestClassificationOf(transport)?.revision;
+    if (revision !== void 0 && !this._servedModernEra() && SUPPORTED_MODERN_PROTOCOL_VERSIONS.includes(revision) && modernProtocolVersions(this._supportedProtocolVersions).includes(revision)) {
+      this._negotiatedProtocolVersion = revision;
       this._boundFromTransport = true;
     }
     await super.connect(transport);
@@ -55081,11 +55081,11 @@ function serveStdio(factory, options = {}) {
     if (closing || channel === discarding) return;
     closeAll();
   };
-  const connectInstance = async (era, revision2) => {
+  const connectInstance = async (era, revision) => {
     const product = await factory({ era });
     const server = product instanceof McpServer ? product.server : product;
     if (era === "modern") {
-      setNegotiatedProtocolVersion(server, revision2);
+      setNegotiatedProtocolVersion(server, revision);
       installModernOnlyHandlers(server, SUPPORTED_MODERN_PROTOCOL_VERSIONS);
       listenRouter.setServerCapabilities(server.getCapabilities(), serverIdentityOf(server));
     }
@@ -56036,10 +56036,10 @@ function mergeDefs2(...defs) {
 function cloneDef2(schema) {
   return mergeDefs2(schema._zod.def);
 }
-function getElementAtPath2(obj, path10) {
-  if (!path10)
+function getElementAtPath2(obj, path11) {
+  if (!path11)
     return obj;
-  return path10.reduce((acc, key) => acc?.[key], obj);
+  return path11.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject2(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -56448,11 +56448,11 @@ function explicitlyAborted2(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues2(path10, issues) {
+function prefixIssues2(path11, issues) {
   return issues.map((iss) => {
     var _a5;
     (_a5 = iss).path ?? (_a5.path = []);
-    iss.path.unshift(path10);
+    iss.path.unshift(path11);
     return iss;
   });
 }
@@ -56599,16 +56599,16 @@ function flattenError2(error112, mapper = (issue3) => issue3.message) {
 }
 function formatError2(error112, mapper = (issue3) => issue3.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error113, path10 = []) => {
+  const processError = (error113, path11 = []) => {
     for (const issue3 of error113.issues) {
       if (issue3.code === "invalid_union" && issue3.errors.length) {
-        issue3.errors.map((issues) => processError({ issues }, [...path10, ...issue3.path]));
+        issue3.errors.map((issues) => processError({ issues }, [...path11, ...issue3.path]));
       } else if (issue3.code === "invalid_key") {
-        processError({ issues: issue3.issues }, [...path10, ...issue3.path]);
+        processError({ issues: issue3.issues }, [...path11, ...issue3.path]);
       } else if (issue3.code === "invalid_element") {
-        processError({ issues: issue3.issues }, [...path10, ...issue3.path]);
+        processError({ issues: issue3.issues }, [...path11, ...issue3.path]);
       } else {
-        const fullpath = [...path10, ...issue3.path];
+        const fullpath = [...path11, ...issue3.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue3));
         } else {
@@ -56635,17 +56635,17 @@ function formatError2(error112, mapper = (issue3) => issue3.message) {
 }
 function treeifyError2(error112, mapper = (issue3) => issue3.message) {
   const result = { errors: [] };
-  const processError = (error113, path10 = []) => {
+  const processError = (error113, path11 = []) => {
     var _a5, _b;
     for (const issue3 of error113.issues) {
       if (issue3.code === "invalid_union" && issue3.errors.length) {
-        issue3.errors.map((issues) => processError({ issues }, [...path10, ...issue3.path]));
+        issue3.errors.map((issues) => processError({ issues }, [...path11, ...issue3.path]));
       } else if (issue3.code === "invalid_key") {
-        processError({ issues: issue3.issues }, [...path10, ...issue3.path]);
+        processError({ issues: issue3.issues }, [...path11, ...issue3.path]);
       } else if (issue3.code === "invalid_element") {
-        processError({ issues: issue3.issues }, [...path10, ...issue3.path]);
+        processError({ issues: issue3.issues }, [...path11, ...issue3.path]);
       } else {
-        const fullpath = [...path10, ...issue3.path];
+        const fullpath = [...path11, ...issue3.path];
         if (fullpath.length === 0) {
           result.errors.push(mapper(issue3));
           continue;
@@ -56677,8 +56677,8 @@ function treeifyError2(error112, mapper = (issue3) => issue3.message) {
 }
 function toDotPath2(_path) {
   const segs = [];
-  const path10 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
-  for (const seg of path10) {
+  const path11 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
+  for (const seg of path11) {
     if (typeof seg === "number")
       segs.push(`[${seg}]`);
     else if (typeof seg === "symbol")
@@ -69370,13 +69370,13 @@ function resolveRef2(ref, ctx) {
   if (!ref.startsWith("#")) {
     throw new Error("External $ref is not supported, only local refs (#/...) are allowed");
   }
-  const path10 = ref.slice(1).split("/").filter(Boolean);
-  if (path10.length === 0) {
+  const path11 = ref.slice(1).split("/").filter(Boolean);
+  if (path11.length === 0) {
     return ctx.rootSchema;
   }
   const defsKey = ctx.version === "draft-2020-12" ? "$defs" : "definitions";
-  if (path10[0] === defsKey) {
-    const key = path10[1];
+  if (path11[0] === defsKey) {
+    const key = path11[1];
     if (!key || !ctx.defs[key]) {
       throw new Error(`Reference not found: ${ref}`);
     }
@@ -72473,13 +72473,19 @@ function rememberScan(resolver, agents) {
     scanned.set(agent.filePath, { resolver, agentId: agent.id, filePath: agent.filePath, fileRevision: agent.fileRevision });
   }
 }
+function requireScanTarget(agentId, fileRevision) {
+  for (const target of scanned.values()) {
+    if (target.agentId === agentId && target.fileRevision === fileRevision) return target;
+  }
+  throw new Error("This agent snapshot is stale or unknown. Refresh before saving.");
+}
 
 // server/tools/get-agent-configurations.ts
 async function getAgentConfigurationsTool(input2) {
   const resolver = new PathResolver(null, input2.projectRoot);
   const result = await getAgentConfigurations(resolver);
   rememberScan(resolver, result.agents);
-  return result;
+  return { ...result, projectRoot: resolver.projectRoot };
 }
 
 // server/services/model-catalog-service.ts
@@ -72503,20 +72509,6 @@ var SUPPORTED_MODEL_REASONING_EFFORTS = [
 var execFileAsync = promisify(execFile);
 var CODEX_COMMAND = process.env.CODEX_CLI_PATH?.trim() || "codex";
 var APP_SERVER_TIMEOUT_MS = 15e3;
-var FALLBACK_MODELS = [
-  {
-    slug: "gpt-6.1-sol",
-    displayName: "GPT-6.1-Sol",
-    supportedReasoningEfforts: ["low", "medium", "high", "xhigh", "max", "ultra"],
-    available: null
-  },
-  {
-    slug: "gpt-6-luna",
-    displayName: "GPT-6-Luna",
-    supportedReasoningEfforts: ["low", "medium", "high", "xhigh", "max"],
-    available: null
-  }
-];
 function record3(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value : null;
 }
@@ -72602,6 +72594,7 @@ async function loadModelsFromAppServer() {
       });
     }
     child.stderr.setEncoding("utf8");
+    child.stdin.on("error", (error112) => finish(error112));
     child.stderr.on("data", (chunk) => {
       stderr = `${stderr}${chunk}`.slice(-8192);
     });
@@ -72675,12 +72668,8 @@ async function listModels() {
   } catch {
     try {
       return modelCatalogFromRows(await loadModelsFromDebugCommand());
-    } catch {
-      return {
-        models: FALLBACK_MODELS,
-        supportedReasoningEfforts: SUPPORTED_MODEL_REASONING_EFFORTS,
-        allowCustomSlug: false
-      };
+    } catch (error112) {
+      throw new Error("Could not load the current Codex model list. Check the local Codex CLI and refresh.", { cause: error112 });
     }
   }
 }
@@ -72690,19 +72679,329 @@ async function listModelsTool() {
   return await listModels();
 }
 
-// server/services/model-profile-service.ts
-import { createHash as createHash2, randomUUID as randomUUID2 } from "node:crypto";
-import { existsSync, mkdirSync as mkdirSync2, readFileSync as readFileSync2, renameSync, unlinkSync as unlinkSync2, writeFileSync as writeFileSync2 } from "node:fs";
+// server/services/agent-write-service.ts
+import fs2 from "node:fs/promises";
+import path4 from "node:path";
+function invalid2(message) {
+  return new Error(message);
+}
+function validateModel(model, models) {
+  if (!models.models.some((entry) => entry.slug === model)) {
+    throw invalid2("Model must be selected from the available model list.");
+  }
+}
+function validateEffort(effort, models) {
+  if (!models.supportedReasoningEfforts.includes(effort)) {
+    throw invalid2(`Reasoning effort must be one of: ${models.supportedReasoningEfforts.join(", ")}.`);
+  }
+}
+function validateSelectedEffort(modelSlug, effort, models) {
+  const model = models.models.find((entry) => entry.slug === modelSlug);
+  if (!model) throw invalid2("Model must be selected from the available model list.");
+  if (!model.supportedReasoningEfforts.includes(effort)) {
+    throw invalid2("The selected model does not support this reasoning effort.");
+  }
+}
+function validateExistingAgent(source, filePath, resolver, agentId) {
+  const parsed = parseEditableToml(source);
+  const name = parsed.fields.get("name")?.trim() ?? "";
+  const description = parsed.fields.get("description")?.trim() ?? "";
+  const instructions = parsed.fields.get("developer_instructions")?.trim() ?? "";
+  if (!name || !description || !instructions) {
+    throw invalid2("This agent file is incomplete and cannot be edited.");
+  }
+  const expectedId = `${path4.dirname(filePath) === resolver.personalAgentsDirectory ? "personal" : "project"}:${encodeURIComponent(normalizeAgentName(name))}`;
+  if (agentId !== expectedId) throw invalid2("Agent identity no longer matches its file.");
+}
+async function updateAgentModel(resolver, models, input2, scannedFilePath) {
+  const filePath = scannedFilePath ? resolver.validateScannedAgentPath(input2.agentId, scannedFilePath) : resolver.resolveAgentPath(input2.agentId);
+  if (!filePath) throw invalid2("Unknown or read-only agent.");
+  if (input2.model !== null) validateModel(input2.model, models);
+  if (input2.modelReasoningEffort !== null) {
+    validateEffort(input2.modelReasoningEffort, models);
+    if (input2.model !== null) validateSelectedEffort(input2.model, input2.modelReasoningEffort, models);
+  }
+  const lock = filePath + ".subagent-config-lock";
+  try {
+    await fs2.mkdir(lock);
+  } catch (error112) {
+    if (error112.code !== "EEXIST") throw error112;
+    throw invalid2(`Another save is in progress. Refresh and retry. If all writers have stopped, remove ${lock}.`);
+  }
+  try {
+    const source = await fs2.readFile(filePath, "utf8");
+    if (revisionForFile(filePath, source) !== input2.fileRevision) {
+      throw invalid2("The file changed after it was loaded. Refresh and try again.");
+    }
+    validateExistingAgent(source, filePath, resolver, input2.agentId);
+    const clearOptional = input2.model === null && input2.modelReasoningEffort === null;
+    const updated = replaceModelFields(source, {
+      model: input2.model,
+      model_reasoning_effort: input2.modelReasoningEffort,
+      ...clearOptional || input2.modelReasoningSummary !== void 0 ? { model_reasoning_summary: input2.modelReasoningSummary ?? null } : {},
+      ...clearOptional || input2.modelVerbosity !== void 0 ? { model_verbosity: input2.modelVerbosity ?? null } : {}
+    });
+    const candidate = path4.join(lock, "candidate.toml");
+    const handle2 = await fs2.open(candidate, "wx", 384);
+    try {
+      await handle2.writeFile(updated, "utf8");
+      await handle2.sync();
+    } finally {
+      await handle2.close();
+    }
+    if (await fs2.readFile(filePath, "utf8") !== source) {
+      throw invalid2("The file changed after it was loaded. Refresh and try again.");
+    }
+    await fs2.rename(candidate, filePath);
+    return {
+      saved: true,
+      agentId: input2.agentId,
+      fileRevision: revisionForFile(filePath, updated),
+      requiresNewChat: true,
+      modelAvailability: models.models.find((model) => model.slug === input2.model)?.available ?? null
+    };
+  } finally {
+    await fs2.rm(lock, { recursive: true, force: true });
+  }
+}
+
+// server/tools/update-agent-model.ts
+async function updateAgentModelTool(input2, loadCatalog = listModels) {
+  const target = requireScanTarget(input2.agentId, input2.fileRevision);
+  const { agents } = await getAgentConfigurations(target.resolver);
+  const agent = agents.find((entry) => entry.id === input2.agentId && entry.filePath === target.filePath);
+  if (!agent?.editable) throw new Error("Unknown, conflicted, invalid, or read-only agent.");
+  const catalog = input2.model !== null ? await loadCatalog() : { models: [], supportedReasoningEfforts: SUPPORTED_MODEL_REASONING_EFFORTS, allowCustomSlug: false };
+  const result = await updateAgentModel(target.resolver, catalog, input2, target.filePath);
+  target.fileRevision = result.fileRevision;
+  return result;
+}
+
+// server/services/ssh-sync-service.ts
+import { spawn as spawn2, spawnSync as spawnSync2 } from "node:child_process";
+import { randomUUID as randomUUID5 } from "node:crypto";
+import {
+  accessSync,
+  mkdtempSync,
+  rmSync as rmSync3,
+  statSync,
+  writeFileSync as writeFileSync4
+} from "node:fs";
+import os2 from "node:os";
+import path9 from "node:path";
+
+// server/services/ssh-orchestration-payload.ts
+import { randomUUID } from "node:crypto";
+import { lstatSync, readFileSync } from "node:fs";
 import path5 from "node:path";
 
+// server/services/ssh-orchestration-apply.ts
+var MANAGED_BLOCK_BEGIN = "<!-- >>> my-workbench Codex orchestrator (managed block - regenerated by `my-workbench --codex`) >>>";
+var MANAGED_BLOCK_END = "<!-- <<< my-workbench Codex orchestrator <<< -->";
+function applyRemoteOrchestration(fs3, path11, root, syncId, allowedPaths, beginMarker, endMarker) {
+  process.umask(63);
+  const { files, loader } = JSON.parse(fs3.readFileSync(0, "utf8"));
+  if (Object.keys(files).length !== allowedPaths.length || allowedPaths.some((name) => typeof files[name] !== "string")) {
+    throw new Error("Invalid MyWorkbench orchestration payload.");
+  }
+  function stat(file3) {
+    const result = fs3.lstatSync(file3, { throwIfNoEntry: false });
+    if (result?.isSymbolicLink()) throw new Error("Symbolic link in MyWorkbench sync path: " + file3);
+    return result;
+  }
+  function ensureDirectory(directory) {
+    if (directory !== path11.dirname(directory)) ensureDirectory(path11.dirname(directory));
+    const existing = stat(directory);
+    if (!existing) fs3.mkdirSync(directory);
+    else if (!existing.isDirectory()) throw new Error("Expected a directory: " + directory);
+  }
+  function snapshot(file3) {
+    const existing = stat(file3);
+    if (existing && !existing.isFile()) throw new Error("Expected a regular file: " + file3);
+    return existing ? { data: fs3.readFileSync(file3), mode: existing.mode & 511 } : null;
+  }
+  function disposition(source) {
+    const start = source.indexOf(beginMarker);
+    const end = source.indexOf(endMarker);
+    if (start < 0 && end < 0) return { start, after: -1, userText: source };
+    if (start < 0 || end < start || source.indexOf(beginMarker, start + 1) >= 0 || source.indexOf(endMarker, end + 1) >= 0) {
+      throw new Error("Malformed MyWorkbench managed block in remote AGENTS file.");
+    }
+    const after = end + endMarker.length;
+    return { start, after, userText: source.slice(0, start) + source.slice(after) };
+  }
+  const changes = [];
+  const locks = [];
+  function lock(directory) {
+    try {
+      fs3.mkdirSync(directory);
+      locks.push(directory);
+    } catch (error112) {
+      if (error112.code !== "EEXIST") throw error112;
+      throw new Error("REMOTE_SYNC_LOCKED: a writer holds " + directory);
+    }
+  }
+  function plan(file3, prior, next) {
+    if (prior?.data.equals(next)) return;
+    changes.push({
+      file: file3,
+      prior,
+      next,
+      temporary: file3 + ".my-workbench-next-" + syncId,
+      backup: file3 + ".my-workbench-backup-" + syncId,
+      written: false,
+      staged: false,
+      backedUp: false
+    });
+  }
+  const recoveryFiles = [];
+  ensureDirectory(root);
+  lock(path11.join(root, ".my-workbench-sync.lock"));
+  try {
+    for (const name of allowedPaths) {
+      const file3 = path11.join(root, name);
+      ensureDirectory(path11.dirname(file3));
+      if (name.startsWith("agents/")) lock(file3 + ".subagent-config-lock");
+      plan(file3, snapshot(file3), Buffer.from(files[name], "base64"));
+    }
+    const globalFiles = ["AGENTS.md", "AGENTS.override.md"].map((name) => {
+      const file3 = path11.join(root, name);
+      const prior = snapshot(file3);
+      const source = prior?.data.toString("latin1") ?? "";
+      return { file: file3, prior, source, ...disposition(source) };
+    });
+    const active = Buffer.from(globalFiles[1].userText, "latin1").toString("utf8").trim() ? globalFiles[1] : globalFiles[0];
+    const block = Buffer.from(loader, "utf8").toString("latin1");
+    for (const entry of globalFiles) {
+      if (entry !== active) {
+        if (entry.start >= 0) plan(entry.file, entry.prior, Buffer.from(entry.userText, "latin1"));
+        continue;
+      }
+      const separator = !entry.source || entry.source.endsWith("\n\n") ? "" : entry.source.endsWith("\n") ? "\n" : "\n\n";
+      const next = entry.start < 0 ? entry.source + separator + block + "\n" : entry.source.slice(0, entry.start) + block + entry.source.slice(entry.after);
+      plan(entry.file, entry.prior, Buffer.from(next, "latin1"));
+    }
+    for (const change of changes) {
+      const mode = change.prior?.mode ?? 384;
+      fs3.writeFileSync(change.temporary, change.next, { flag: "wx", mode });
+      change.staged = true;
+      fs3.chmodSync(change.temporary, mode);
+      if (change.prior) {
+        fs3.writeFileSync(change.backup, change.prior.data, { flag: "wx", mode });
+        change.backedUp = true;
+        fs3.chmodSync(change.backup, mode);
+      }
+    }
+    for (const change of changes) {
+      const live = snapshot(change.file);
+      if (change.prior ? !live?.data.equals(change.prior.data) : live) {
+        throw new Error("Remote file changed during sync: " + change.file);
+      }
+      fs3.renameSync(change.temporary, change.file);
+      change.staged = false;
+      change.written = true;
+    }
+  } catch (error112) {
+    for (const change of [...changes].reverse()) {
+      if (!change.written) continue;
+      try {
+        if (!snapshot(change.file)?.data.equals(change.next)) throw new Error("Remote file changed during rollback.");
+        if (change.prior) {
+          fs3.renameSync(change.backup, change.file);
+          change.backedUp = false;
+        } else fs3.unlinkSync(change.file);
+      } catch {
+        recoveryFiles.push(change.backedUp ? change.backup : change.file);
+      }
+    }
+    if (recoveryFiles.length) throw new Error("ROLLBACK_FAILED: inspect " + recoveryFiles.join(", "), { cause: error112 });
+    throw error112;
+  } finally {
+    for (const change of changes) {
+      if (change.staged) fs3.rmSync(change.temporary, { force: true });
+      if (change.backedUp && !recoveryFiles.includes(change.backup)) fs3.rmSync(change.backup, { force: true });
+    }
+    for (const directory of locks.reverse()) fs3.rmdirSync(directory);
+  }
+  process.stdout.write("MY_WORKBENCH_SYNC_COMPLETE\n");
+}
+
+// server/services/ssh-orchestration-payload.ts
+var ORCHESTRATION_FILES = [
+  ...["designer", "developer", "driver", "explorer", "improver", "intake", "librarian", "observer", "oracle", "spotter"].map((name) => "agents/" + name + ".toml"),
+  ...["android-compose-gui-test.md", "cleanup-artifacts.mjs", "heavy-run.mjs", "task-queue.mjs", "toolkit-gui-test.md"].map((name) => "my-workbench-solutions/" + name),
+  "my-workbench-orchestrator.md",
+  "my-workbench.version"
+];
+var POLICY_REFERENCE = /at \x60[^\x60\r\n]+\/my-workbench-orchestrator\.md\x60/;
+function readOrchestration(root) {
+  for (const directory of ["agents", "my-workbench-solutions"]) {
+    if (!lstatSync(path5.join(root, directory), { throwIfNoEntry: false })?.isDirectory()) {
+      throw new Error("Expected a local MyWorkbench deployment directory: " + directory);
+    }
+  }
+  const read = (relative, optional3 = false) => {
+    const file3 = path5.join(root, relative);
+    const info = lstatSync(file3, { throwIfNoEntry: false });
+    if (!info && optional3) return null;
+    if (!info?.isFile()) throw new Error("Expected a local MyWorkbench deployment file: " + file3);
+    return readFileSync(file3);
+  };
+  const files = Object.fromEntries(ORCHESTRATION_FILES.map((name) => [name, read(name).toString("base64")]));
+  const policy = Buffer.from(files["my-workbench-orchestrator.md"], "base64");
+  if (policy.includes("my-workbench-config.json")) {
+    throw new Error("Update the local MyWorkbench orchestration before syncing. Its dispatch policy still uses model profiles.");
+  }
+  for (const name of ["AGENTS.override.md", "AGENTS.md"]) {
+    const source = read(name, true)?.toString("utf8") ?? "";
+    const start = source.indexOf(MANAGED_BLOCK_BEGIN);
+    const end = source.indexOf(MANAGED_BLOCK_END);
+    if (start < 0 && end < 0) continue;
+    if (start < 0 || end < start || source.indexOf(MANAGED_BLOCK_BEGIN, start + 1) >= 0 || source.indexOf(MANAGED_BLOCK_END, end + 1) >= 0) {
+      throw new Error("Malformed MyWorkbench loader block in " + name + ".");
+    }
+    const loader = source.slice(start, end + MANAGED_BLOCK_END.length);
+    if (!POLICY_REFERENCE.test(loader)) throw new Error("The local MyWorkbench loader has no policy path.");
+    return { files, loader };
+  }
+  throw new Error("No managed MyWorkbench loader was found in local Codex instructions.");
+}
+function orchestrationCommand(codexHome, deployment) {
+  if (/[\x60\r\n]/.test(codexHome)) throw new Error("Remote CODEX_HOME contains characters unsupported by the AGENTS loader.");
+  const loader = deployment.loader.replace(POLICY_REFERENCE, () => "at `" + codexHome + "/my-workbench-orchestrator.md`");
+  const payload = Buffer.from(JSON.stringify({ files: deployment.files, loader }));
+  const args = [codexHome, randomUUID(), ORCHESTRATION_FILES, MANAGED_BLOCK_BEGIN, MANAGED_BLOCK_END];
+  const invocation = "(" + applyRemoteOrchestration.toString() + ")(require('node:fs'), require('node:path'), ..." + JSON.stringify(args) + ")";
+  const script = "try {" + invocation + "} catch (error) { console.error('REMOTE_ORCHESTRATION_FAILED: ' + error.message); process.exitCode = 1; }";
+  return { script, payload };
+}
+
+// server/services/password-ssh-transport.ts
+var import_ssh2 = __toESM(require_lib2(), 1);
+import { createHmac } from "node:crypto";
+import { closeSync, constants, fstatSync, lstatSync as lstatSync3, openSync, readFileSync as readFileSync4, rmSync as rmSync2, writeFileSync as writeFileSync3 } from "node:fs";
+import { spawnSync } from "node:child_process";
+import os from "node:os";
+import path8 from "node:path";
+import { randomUUID as randomUUID4 } from "node:crypto";
+import { lookup } from "node:dns/promises";
+import { isIP } from "node:net";
+
+// server/services/ssh-server-store.ts
+import { createHash as createHash2, randomUUID as randomUUID3 } from "node:crypto";
+import { mkdirSync as mkdirSync2, readFileSync as readFileSync3, renameSync, rmSync, writeFileSync as writeFileSync2 } from "node:fs";
+import { createRequire } from "node:module";
+import path7 from "node:path";
+import { fileURLToPath } from "node:url";
+
 // server/infrastructure/file-lock.ts
-import { lstatSync, mkdirSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
-import { randomUUID } from "node:crypto";
-import path4 from "node:path";
+import { lstatSync as lstatSync2, mkdirSync, readFileSync as readFileSync2, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { randomUUID as randomUUID2 } from "node:crypto";
+import path6 from "node:path";
 function withFileLockSync(filePath, action, timeoutMs = 3e4) {
   const lock = `${filePath}.lock`;
-  const owner = path4.join(lock, "owner.json");
-  const token = randomUUID();
+  const owner = path6.join(lock, "owner.json");
+  const token = randomUUID2();
   const deadline = Date.now() + timeoutMs;
   while (true) {
     let created = false;
@@ -72725,7 +73024,7 @@ function withFileLockSync(filePath, action, timeoutMs = 3e4) {
       }
       if (error112.code !== "EEXIST") throw error112;
       try {
-        const lockStat = lstatSync(lock);
+        const lockStat = lstatSync2(lock);
         if (lockStat.isSymbolicLink() || !lockStat.isDirectory()) throw new Error("The file lock path is unsafe.");
       } catch (lockError) {
         if (lockError instanceof Error && lockError.message.includes("lock path is unsafe")) throw lockError;
@@ -72738,7 +73037,7 @@ function withFileLockSync(filePath, action, timeoutMs = 3e4) {
     return action();
   } finally {
     try {
-      const lockOwner = JSON.parse(readFileSync(owner, "utf8"));
+      const lockOwner = JSON.parse(readFileSync2(owner, "utf8"));
       if (lockOwner.token === token) {
         unlinkSync(owner);
         rmdirSync(lock);
@@ -72748,145 +73047,12 @@ function withFileLockSync(filePath, action, timeoutMs = 3e4) {
   }
 }
 
-// server/services/model-profile-service.ts
-var PROFILE_NAMES = ["fast", "standard", "deep", "perceptive"];
-var DEFAULT_AGENTS = {
-  designer: "standard",
-  driver: "standard",
-  explorer: "fast",
-  developer: "auto",
-  intake: "fast",
-  librarian: "standard",
-  observer: "perceptive",
-  spotter: "perceptive",
-  oracle: "deep",
-  improver: "deep"
-};
-function emptyConfiguration() {
-  return {
-    schemaVersion: 1,
-    profiles: { fast: [], standard: [], deep: [], perceptive: [] },
-    agents: { ...DEFAULT_AGENTS }
-  };
-}
-function configPath() {
-  return path5.join(new PathResolver().codexHome, "my-workbench-config.json");
-}
-function revision(contents) {
-  return contents === null ? null : `sha256:${createHash2("sha256").update(contents).digest("hex")}`;
-}
-function validateConfiguration(value) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Configuration must be an object.");
-  const input2 = value;
-  if (input2.schemaVersion !== 1) throw new Error("Unsupported configuration schemaVersion.");
-  if (!input2.profiles || typeof input2.profiles !== "object" || Array.isArray(input2.profiles)) throw new Error("Missing profiles.");
-  const profiles = input2.profiles;
-  if (Object.keys(profiles).sort().join() !== [...PROFILE_NAMES].sort().join()) throw new Error("Profiles must be fast, standard, deep, and perceptive.");
-  for (const name of PROFILE_NAMES) {
-    const candidates = profiles[name];
-    if (!Array.isArray(candidates) || candidates.length === 0 || candidates.length > 20) throw new Error(`${name} needs 1 to 20 model candidates.`);
-    const seen = /* @__PURE__ */ new Set();
-    for (const candidate of candidates) {
-      if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) throw new Error(`Invalid ${name} candidate.`);
-      const entry = candidate;
-      if (typeof entry.model !== "string" || !entry.model.trim() || entry.model.length > 128 || /[\r\n\0]/.test(entry.model)) throw new Error(`Invalid model in ${name}.`);
-      if (entry.reasoningEffort !== void 0 && (typeof entry.reasoningEffort !== "string" || !/^[a-z]+$/.test(entry.reasoningEffort))) throw new Error(`Invalid reasoning effort in ${name}.`);
-      if (seen.has(entry.model)) throw new Error(`Duplicate model ${entry.model} in ${name}.`);
-      seen.add(entry.model);
-    }
-  }
-  if (!input2.agents || typeof input2.agents !== "object" || Array.isArray(input2.agents)) throw new Error("Missing agents.");
-  const agents = input2.agents;
-  if (Object.keys(agents).sort().join() !== Object.keys(DEFAULT_AGENTS).sort().join()) throw new Error("Agent assignments must cover the installed MyWorkbench roster.");
-  for (const [name, profile] of Object.entries(agents)) {
-    if (!PROFILE_NAMES.includes(profile) && !(name === "developer" && profile === "auto")) throw new Error(`Invalid profile for ${name}.`);
-  }
-  return value;
-}
-function getModelConfiguration() {
-  const file3 = configPath();
-  const contents = existsSync(file3) ? readFileSync2(file3, "utf8") : null;
-  return { path: file3, configured: contents !== null, fileRevision: revision(contents), configuration: contents === null ? emptyConfiguration() : validateConfiguration(JSON.parse(contents)) };
-}
-function saveModelConfiguration(value, expectedRevision) {
-  const file3 = configPath();
-  mkdirSync2(path5.dirname(file3), { recursive: true });
-  return withFileLockSync(file3, () => {
-    const current = existsSync(file3) ? readFileSync2(file3, "utf8") : null;
-    if (revision(current) !== expectedRevision) throw new Error("Configuration changed since it was opened. Refresh before saving.");
-    const validated = validateConfiguration(value);
-    const contents = JSON.stringify(validated, null, 2) + "\n";
-    const codexHome = new PathResolver().codexHome;
-    const pinnedAgents = [];
-    for (const name of Object.keys(DEFAULT_AGENTS)) {
-      const agentFile = path5.join(codexHome, "agents", `${name}.toml`);
-      if (!existsSync(agentFile)) continue;
-      const source = readFileSync2(agentFile, "utf8");
-      if (!rootStatements(source).some(({ key }) => key === "model" || key === "model_reasoning_effort")) continue;
-      pinnedAgents.push({ file: agentFile, source, cleaned: replaceModelFields(source, { model: null, model_reasoning_effort: null }), name });
-    }
-    const temporary = `${file3}.${randomUUID2()}.tmp`;
-    try {
-      if (pinnedAgents.length) {
-        const backupDir = path5.join(codexHome, "my-workbench-agent-model-backups");
-        mkdirSync2(backupDir, { recursive: true });
-        for (const agent of pinnedAgents) {
-          writeFileSync2(path5.join(backupDir, `${agent.name}-${randomUUID2()}.toml`), agent.source, { encoding: "utf8", flag: "wx" });
-          writeFileSync2(agent.file, agent.cleaned, "utf8");
-        }
-      }
-      writeFileSync2(temporary, contents, { encoding: "utf8", flag: "wx" });
-      renameSync(temporary, file3);
-    } catch (error112) {
-      for (const agent of pinnedAgents) writeFileSync2(agent.file, agent.source, "utf8");
-      throw error112;
-    } finally {
-      if (existsSync(temporary)) unlinkSync2(temporary);
-    }
-    return { saved: true, fileRevision: revision(contents), path: file3 };
-  });
-}
-
-// server/services/ssh-sync-service.ts
-import { spawn as spawn2, spawnSync as spawnSync2 } from "node:child_process";
-import { randomUUID as randomUUID5 } from "node:crypto";
-import {
-  copyFileSync,
-  accessSync,
-  existsSync as existsSync2,
-  lstatSync as lstatSync3,
-  mkdirSync as mkdirSync4,
-  mkdtempSync,
-  readFileSync as readFileSync5,
-  rmSync as rmSync3,
-  statSync,
-  writeFileSync as writeFileSync5
-} from "node:fs";
-import os2 from "node:os";
-import path8 from "node:path";
-
-// server/services/password-ssh-transport.ts
-var import_ssh2 = __toESM(require_lib2(), 1);
-import { createHmac } from "node:crypto";
-import { closeSync, constants, fstatSync, lstatSync as lstatSync2, openSync, readFileSync as readFileSync4, rmSync as rmSync2, writeFileSync as writeFileSync4 } from "node:fs";
-import { spawnSync } from "node:child_process";
-import os from "node:os";
-import path7 from "node:path";
-import { randomUUID as randomUUID4 } from "node:crypto";
-import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
-
 // server/services/ssh-server-store.ts
-import { createHash as createHash3, randomUUID as randomUUID3 } from "node:crypto";
-import { mkdirSync as mkdirSync3, readFileSync as readFileSync3, renameSync as renameSync2, rmSync, writeFileSync as writeFileSync3 } from "node:fs";
-import { createRequire } from "node:module";
-import path6 from "node:path";
-import { fileURLToPath } from "node:url";
 var STORE_NAME = "my-workbench-ssh-servers.json";
 var KEYRING_SERVICE = "Subagent Config SSH";
 var HOST_PATTERN = /^(?:[A-Za-z0-9._-]+@)?(?:[A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+\])$/;
 function storePath() {
-  return path6.join(new PathResolver().codexHome, STORE_NAME);
+  return path7.join(new PathResolver().codexHome, STORE_NAME);
 }
 function readStore() {
   const filename = storePath();
@@ -72902,7 +73068,7 @@ function readStore() {
 }
 function withStoreLock(action) {
   const filename = storePath();
-  mkdirSync3(path6.dirname(filename), { recursive: true, mode: 448 });
+  mkdirSync2(path7.dirname(filename), { recursive: true, mode: 448 });
   return withFileLockSync(filename, action);
 }
 function credentialReference(server) {
@@ -72927,13 +73093,13 @@ function cleanupPendingLocked(data) {
 }
 function writeStore(data) {
   const filename = storePath();
-  const directory = path6.dirname(filename);
-  mkdirSync3(directory, { recursive: true, mode: 448 });
+  const directory = path7.dirname(filename);
+  mkdirSync2(directory, { recursive: true, mode: 448 });
   const temporary = `${filename}.tmp-${randomUUID3()}`;
-  writeFileSync3(temporary, `${JSON.stringify(data, null, 2)}
+  writeFileSync2(temporary, `${JSON.stringify(data, null, 2)}
 `, { mode: 384, flag: "wx" });
   try {
-    renameSync2(temporary, filename);
+    renameSync(temporary, filename);
   } catch (error112) {
     try {
       rmSync(temporary, { force: true });
@@ -72943,18 +73109,18 @@ function writeStore(data) {
   }
 }
 function credentialEntry(account) {
-  const runtimeDirectory = path6.dirname(fileURLToPath(import.meta.url));
-  const bindings = path6.join(runtimeDirectory, "keyring", "bindings");
+  const runtimeDirectory = path7.dirname(fileURLToPath(import.meta.url));
+  const bindings = path7.join(runtimeDirectory, "keyring", "bindings");
   const binary = process.platform === "win32" && process.arch === "x64" ? "keyring.win32-x64-msvc.node" : process.platform === "darwin" && process.arch === "x64" ? "keyring.darwin-x64.node" : process.platform === "darwin" && process.arch === "arm64" ? "keyring.darwin-arm64.node" : process.platform === "linux" && process.arch === "x64" ? "keyring.linux-x64-gnu.node" : process.platform === "linux" && process.arch === "arm64" ? "keyring.linux-arm64-gnu.node" : null;
   if (!binary) throw new Error(`System credential storage is not packaged for ${process.platform}/${process.arch}.`);
-  process.env.NAPI_RS_NATIVE_LIBRARY_PATH = path6.join(bindings, binary);
+  process.env.NAPI_RS_NATIVE_LIBRARY_PATH = path7.join(bindings, binary);
   const require2 = createRequire(import.meta.url);
-  const { Entry } = require2(path6.join(runtimeDirectory, "keyring", "index.cjs"));
+  const { Entry } = require2(path7.join(runtimeDirectory, "keyring", "index.cjs"));
   return new Entry(KEYRING_SERVICE, account, { linux: { store: "secret-service" } });
 }
 function credentialAccount(server) {
-  const scope = path6.resolve(new PathResolver().codexHome);
-  return createHash3("sha256").update(JSON.stringify([scope, server.id, server.target, server.port ?? null, server.credentialGeneration ?? "legacy"])).digest("hex");
+  const scope = path7.resolve(new PathResolver().codexHome);
+  return createHash2("sha256").update(JSON.stringify([scope, server.id, server.target, server.port ?? null, server.credentialGeneration ?? "legacy"])).digest("hex");
 }
 function readCredential(account) {
   try {
@@ -72988,11 +73154,11 @@ function saveSshServer(input2) {
   if (input2.port !== void 0 && (!Number.isInteger(input2.port) || input2.port < 1 || input2.port > 65535)) {
     throw new Error("SSH port must be an integer from 1 to 65535.");
   }
-  const codexHome = input2.codexHome.trim() || "~/.codex";
+  const codexHome = input2.codexHome.trim();
   if (codexHome.length > 1024 || /[\r\n\0]/.test(codexHome)) throw new Error("Remote CODEX_HOME contains invalid characters.");
   if (!["agent", "key-file", "password"].includes(input2.authentication)) throw new Error("Choose a supported SSH authentication method.");
   const keyFilePath = input2.authentication === "key-file" ? input2.keyFilePath?.trim() : void 0;
-  if (input2.authentication === "key-file" && (!keyFilePath || keyFilePath.length > 2048 || /[\r\n\0]/.test(keyFilePath) || !path6.isAbsolute(keyFilePath) && !/^~[/\\]/.test(keyFilePath))) {
+  if (input2.authentication === "key-file" && (!keyFilePath || keyFilePath.length > 2048 || /[\r\n\0]/.test(keyFilePath) || !path7.isAbsolute(keyFilePath) && !/^~[/\\]/.test(keyFilePath))) {
     throw new Error("Choose a valid private key file path.");
   }
   return withStoreLock(() => {
@@ -73115,10 +73281,10 @@ function getSshPasswordStatus(id) {
 // server/services/password-ssh-transport.ts
 var MAX_OUTPUT_BYTES = 32 * 1024;
 function defaultSshPaths(kind) {
-  if (kind === "userknownhostsfile") return [path7.join(os.homedir(), ".ssh", "known_hosts"), path7.join(os.homedir(), ".ssh", "known_hosts2")];
+  if (kind === "userknownhostsfile") return [path8.join(os.homedir(), ".ssh", "known_hosts"), path8.join(os.homedir(), ".ssh", "known_hosts2")];
   if (process.platform === "win32") {
     const programData = process.env.ProgramData ?? "C:\\ProgramData";
-    return [path7.join(programData, "ssh", "ssh_known_hosts"), path7.join(programData, "ssh", "ssh_known_hosts2")];
+    return [path8.join(programData, "ssh", "ssh_known_hosts"), path8.join(programData, "ssh", "ssh_known_hosts2")];
   }
   return ["/etc/ssh/ssh_known_hosts", "/etc/ssh/ssh_known_hosts2"];
 }
@@ -73148,7 +73314,7 @@ function splitSshPaths(value, defaults = []) {
   if (result.some((item) => item.startsWith("~") && !item.startsWith("~/") && !item.startsWith("~\\"))) {
     throw new Error("Named-user SSH trust paths are unsupported. Use an absolute path or a path beginning with ~/.");
   }
-  const expanded = result.map((item) => process.platform === "win32" && /^__PROGRAMDATA__[/\\]/i.test(item) ? path7.join(process.env.ProgramData ?? "C:\\ProgramData", item.slice("__PROGRAMDATA__".length).replace(/^[/\\]/, "")) : item.startsWith("~/") || item.startsWith("~\\") ? path7.join(os.homedir(), item.slice(2)) : item);
+  const expanded = result.map((item) => process.platform === "win32" && /^__PROGRAMDATA__[/\\]/i.test(item) ? path8.join(process.env.ProgramData ?? "C:\\ProgramData", item.slice("__PROGRAMDATA__".length).replace(/^[/\\]/, "")) : item.startsWith("~/") || item.startsWith("~\\") ? path8.join(os.homedir(), item.slice(2)) : item);
   if (expanded.length > 1) {
     const normalize2 = (item) => {
       const formatted = item.replace(/\\/g, "/").replace(/\/$/, "");
@@ -73159,7 +73325,7 @@ function splitSshPaths(value, defaults = []) {
       throw new Error("OpenSSH did not preserve the boundaries of multiple trust-file paths. Configure one absolute path without spaces.");
     }
   }
-  if (expanded.some((item) => item !== "none" && !path7.isAbsolute(item) && !item.startsWith("~/") && !item.startsWith("~\\"))) {
+  if (expanded.some((item) => item !== "none" && !path8.isAbsolute(item) && !item.startsWith("~/") && !item.startsWith("~\\"))) {
     throw new Error("SSH trust-file paths must be absolute or start with ~.");
   }
   return expanded.filter((item) => item && item !== "none");
@@ -73297,14 +73463,14 @@ function parsePublicKeyBlob(algorithm, encoded) {
   if (blob.length < 4) throw new Error("Malformed SSH public key.");
   const embeddedAlgorithmLength = blob.readUInt32BE(0);
   if (embeddedAlgorithmLength < 1 || embeddedAlgorithmLength > blob.length - 4 || blob.subarray(4, 4 + embeddedAlgorithmLength).toString("ascii") !== algorithm) throw new Error("Malformed SSH public key.");
-  const parsed = import_ssh2.utils.parseKey(`${algorithm} ${encoded}`);
+  const parsed = import_ssh2.default.utils.parseKey(`${algorithm} ${encoded}`);
   if (parsed instanceof Error || parsed.type !== algorithm || !parsed.getPublicSSH().equals(blob)) throw new Error("Malformed SSH public key.");
   return blob;
 }
 function readPolicyFile(filename, label, maximumBytes) {
   let descriptor;
   try {
-    const before = process.platform === "win32" ? lstatSync2(filename) : void 0;
+    const before = process.platform === "win32" ? lstatSync3(filename) : void 0;
     if (before?.isSymbolicLink()) throw new Error();
     descriptor = openSync(filename, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0));
     const stat = fstatSync(descriptor);
@@ -73312,7 +73478,7 @@ function readPolicyFile(filename, label, maximumBytes) {
     const contents = readFileSync4(descriptor);
     if (contents.length > maximumBytes) throw new Error();
     if (before) {
-      const after = lstatSync2(filename);
+      const after = lstatSync3(filename);
       if (after.isSymbolicLink() || after.dev !== stat.dev || after.ino !== stat.ino) throw new Error();
     }
     return contents;
@@ -73406,7 +73572,7 @@ function checkRevokedHostKey(key, files) {
   const algorithmLength = key.readUInt32BE(0);
   if (algorithmLength < 1 || algorithmLength > key.length - 4) throw new Error("SSH host key format could not be checked against the revocation policy.");
   const algorithm = key.subarray(4, 4 + algorithmLength).toString("ascii");
-  const publicKeyPath = path7.join(os.tmpdir(), `subagent-hostkey-${randomUUID4()}.pub`);
+  const publicKeyPath = path8.join(os.tmpdir(), `subagent-hostkey-${randomUUID4()}.pub`);
   for (const filename of files) {
     const contents = readPolicyFile(filename, "A configured revoked-host-key file", 16 * 1024 * 1024);
     if (!contents.subarray(0, Buffer.byteLength("SSHKRL\n")).equals(Buffer.from("SSHKRL\n"))) {
@@ -73426,10 +73592,10 @@ function checkRevokedHostKey(key, files) {
       }
       continue;
     }
-    const krlPath = path7.join(os.tmpdir(), `subagent-hostrevocations-${randomUUID4()}.krl`);
+    const krlPath = path8.join(os.tmpdir(), `subagent-hostrevocations-${randomUUID4()}.krl`);
     try {
-      writeFileSync4(krlPath, contents, { flag: "wx", mode: 384 });
-      writeFileSync4(publicKeyPath, `${algorithm} ${key.toString("base64")}
+      writeFileSync3(krlPath, contents, { flag: "wx", mode: 384 });
+      writeFileSync3(publicKeyPath, `${algorithm} ${key.toString("base64")}
 `, { flag: "wx", mode: 384 });
       const result = spawnSync("ssh-keygen", ["-Q", "-f", krlPath, publicKeyPath], { encoding: "utf8", windowsHide: true, timeout: 1e4 });
       if (result.error || result.status === null || result.status !== 0 && result.status !== 1) {
@@ -73454,7 +73620,7 @@ async function runPasswordSsh(server, command, input2, timeoutMs = 3e4) {
   const hostKeys = knownHostKeys(config3);
   const password = getSshPassword(server, config3.destinationId);
   return new Promise((resolve, reject) => {
-    const client = new import_ssh2.Client();
+    const client = new import_ssh2.default.Client();
     let settled = false;
     let commandStarted = false;
     let timer;
@@ -73495,10 +73661,10 @@ async function runPasswordSsh(server, command, input2, timeoutMs = 3e4) {
           if (code === 0) finish(void 0, result);
           else {
             const detail = result.stderr.toLowerCase();
-            const markers = ["REMOTE_NODE_MISSING", "REMOTE_CODEX_MISSING", "REMOTE_TAR_MISSING", "REMOTE_FLOCK_MISSING", "REMOTE_CMP_MISSING", "SYNC_PARTIAL", "ROLLBACK_FAILED", "PLUGIN_INSTALL_UNVERIFIED", "PROFILE_CHANGED_DURING_SYNC", "PROFILE_LOCK_BUSY"];
+            const markers = ["REMOTE_NODE_MISSING", "REMOTE_CODEX_MISSING"];
             const marker = markers.find((value) => detail.includes(value.toLowerCase()));
             if (marker) finish(new Error(marker));
-            else if (detail.includes("another subagent config sync")) finish(new Error("REMOTE_SYNC_LOCKED"));
+            else if (detail.includes("remote_orchestration_failed:")) finish(new Error(result.stderr.match(/REMOTE_ORCHESTRATION_FAILED: [^\r\n]*/i)?.[0]));
             else finish(new Error("SSH_REMOTE_STATUS_UNCONFIRMED"));
           }
         });
@@ -73528,8 +73694,6 @@ async function runPasswordSsh(server, command, input2, timeoutMs = 3e4) {
 }
 
 // server/services/ssh-sync-service.ts
-var PLUGIN_NAME = "subagent-config";
-var MARKETPLACE_NAME = "my-workbench";
 var MAX_OUTPUT_BYTES2 = 32 * 1024;
 var SSH_TARGET_PATTERN = /^(?:[A-Za-z0-9._-]+@)?(?:[A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+\])$/;
 function validateTarget(input2) {
@@ -73594,7 +73758,7 @@ function runProcess(command, args, options = {}) {
     });
     const timer = setTimeout(() => {
       child.kill();
-      finish(new Error(options.mutatingSsh ? "The SSH connection ended before sync status was confirmed. It may have partially completed; inspect the remote plugin and recovery copies before retrying." : `${command} timed out.`));
+      finish(new Error(options.mutatingSsh ? "SSH ended before sync was confirmed. Inspect the remote MyWorkbench files before retrying." : `${command} timed out.`));
     }, timeoutMs);
     function finish(error112, result) {
       if (settled) return;
@@ -73617,10 +73781,10 @@ function runProcess(command, args, options = {}) {
       if (code === 0) finish(void 0, result);
       else {
         const detail = result.stderr.toLowerCase();
-        const knownRemoteOutcome = /remote_(?:node|codex|tar|flock|cmp)_missing|sync_partial|rollback_failed|plugin_install_unverified|profile_changed_during_sync|profile_lock_busy|another subagent config sync/.test(detail);
+        const knownRemoteOutcome = detail.includes("remote_orchestration_failed:");
         const connectionLost = /connection (?:reset|closed|aborted)|broken pipe|lost connection|software caused connection abort|connection timed out|no route to host/.test(detail);
         if (options.mutatingSsh && !knownRemoteOutcome && (signal !== null || connectionLost || code === 255 && !/permission denied|authentication failed|host key verification failed|could not resolve|name or service not known/.test(detail))) {
-          finish(new Error("The SSH connection ended before sync status was confirmed. It may have partially completed; inspect the remote plugin and recovery copies before retrying."));
+          finish(new Error("SSH ended before sync was confirmed. Inspect the remote MyWorkbench files before retrying."));
         } else finish(new Error(processFailure(command, code, result.stderr)));
       }
     });
@@ -73633,16 +73797,9 @@ function processFailure(command, code, stderr) {
   if (command === "ssh") {
     if (detail.includes("remote_node_missing")) return "Remote Node.js is not installed or is unavailable on PATH.";
     if (detail.includes("remote_codex_missing")) return "The remote Codex CLI is not installed or is unavailable on PATH.";
-    if (detail.includes("remote_tar_missing")) return "The remote host needs tar to receive the plugin package.";
-    if (detail.includes("remote_flock_missing")) return "The remote host needs flock (util-linux) to protect concurrent syncs.";
-    if (detail.includes("remote_cmp_missing")) return "The remote host needs cmp to verify rollback safely.";
-    if (detail.includes("sync_partial")) return "Remote Codex may have changed plugin registration, but sync did not complete. New files and recovery backups were retained for inspection.";
-    if (detail.includes("rollback_failed")) return "The sync failed and automatic rollback was incomplete. Recovery copies were retained in the remote CODEX_HOME.";
-    if (detail.includes("plugin_install_unverified")) return "Codex did not confirm that the requested plugin version is installed and enabled.";
-    if (detail.includes("profile_changed_during_sync")) return "The remote MyWorkbench profile changed during sync. The new profile was left untouched; inspect the retained recovery copies before retrying.";
-    if (detail.includes("profile_lock_busy")) return "The remote MyWorkbench profile is busy in another operation. Wait for it to finish, then retry.";
-    if (detail.includes("ssh_remote_status_unconfirmed")) return "The SSH connection ended before sync status was confirmed. It may have partially completed; inspect the remote plugin and recovery copies before retrying.";
-    if (detail.includes("another subagent config sync") || detail.includes("remote_sync_locked")) return "Another Subagent Config sync is already running for this CODEX_HOME.";
+    const remoteError = stderr.match(/REMOTE_ORCHESTRATION_FAILED: ([^\r\n]+)/i);
+    if (remoteError) return remoteError[1];
+    if (detail.includes("ssh_remote_status_unconfirmed")) return "SSH ended before sync was confirmed. Inspect the remote MyWorkbench files before retrying.";
     if (/permission denied|authentication failed|host key verification failed/.test(detail)) {
       return "SSH authentication or host verification failed. Check the SSH alias, key agent, and known-hosts entry.";
     }
@@ -73682,7 +73839,7 @@ function sshArgs(target, remoteCommand) {
     if (!host || !/^[A-Za-z0-9._:-]+$/.test(host.replace(/^\[|\]$/g, "")) || !username || !/^[A-Za-z0-9._-]+$/.test(username) || !Number.isInteger(resolvedPort) || resolvedPort < 1 || resolvedPort > 65535) {
       throw new Error("The local SSH configuration did not provide a valid host, username, and port.");
     }
-    const keyPath = target.keyFilePath?.startsWith("~") ? path8.join(os2.homedir(), target.keyFilePath.slice(2).replace(/^[/\\]/, "")) : target.keyFilePath;
+    const keyPath = target.keyFilePath?.startsWith("~") ? path9.join(os2.homedir(), target.keyFilePath.slice(2).replace(/^[/\\]/, "")) : target.keyFilePath;
     if (!keyPath) throw new Error("Choose a private key file.");
     try {
       if (!statSync(keyPath).isFile()) throw new Error();
@@ -73740,9 +73897,9 @@ function sshArgs(target, remoteCommand) {
       if (["userknownhostsfile", "globalknownhostsfile", "revokedhostkeys"].includes(name)) return [normalizeSshTrustConfigLine(name, value)];
       return safeOptions.has(name) && !["host", "identityfile", "certificatefile"].includes(name) ? [line] : [];
     });
-    temporaryConfigDirectory = mkdtempSync(path8.join(os2.tmpdir(), "subagent-ssh-config-"));
+    temporaryConfigDirectory = mkdtempSync(path9.join(os2.tmpdir(), "subagent-ssh-config-"));
     try {
-      writeFileSync5(path8.join(temporaryConfigDirectory, "config"), `Host *
+      writeFileSync4(path9.join(temporaryConfigDirectory, "config"), `Host *
 ${effectiveConfig.join("\n")}
 IdentityFile none
 CertificateFile none
@@ -73753,7 +73910,7 @@ CertificateFile none
     }
   }
   const args = [
-    ...temporaryConfigDirectory ? ["-F", path8.join(temporaryConfigDirectory, "config")] : [],
+    ...temporaryConfigDirectory ? ["-F", path9.join(temporaryConfigDirectory, "config")] : [],
     "-T",
     "-o",
     "BatchMode=yes",
@@ -73767,7 +73924,7 @@ CertificateFile none
     "ControlPath=none",
     "-o",
     "ControlPersist=no",
-    ...target.authentication === "key-file" && target.keyFilePath ? ["-o", "IdentitiesOnly=yes", "-o", "IdentityAgent=none", "-o", "IdentityFile=none", "-o", "CertificateFile=none", "-o", "PreferredAuthentications=publickey", "-o", "PasswordAuthentication=no", "-o", "KbdInteractiveAuthentication=no", "-i", target.keyFilePath.startsWith("~") ? path8.join(os2.homedir(), target.keyFilePath.slice(2).replace(/^[/\\]/, "")) : target.keyFilePath] : [],
+    ...target.authentication === "key-file" && target.keyFilePath ? ["-o", "IdentitiesOnly=yes", "-o", "IdentityAgent=none", "-o", "IdentityFile=none", "-o", "CertificateFile=none", "-o", "PreferredAuthentications=publickey", "-o", "PasswordAuthentication=no", "-o", "KbdInteractiveAuthentication=no", "-i", target.keyFilePath.startsWith("~") ? path9.join(os2.homedir(), target.keyFilePath.slice(2).replace(/^[/\\]/, "")) : target.keyFilePath] : [],
     ...target.port ? ["-p", String(target.port)] : [],
     target.target,
     remoteCommand
@@ -73780,7 +73937,7 @@ async function runSsh(target, remoteCommand, input2, timeoutMs = 3e4, mutatingSs
       return await runPasswordSsh(target, remoteCommand, input2, timeoutMs);
     } catch (error112) {
       const detail = error112 instanceof Error ? error112.message : "";
-      if (/REMOTE_(?:NODE|CODEX|TAR|FLOCK|CMP)_MISSING|SSH_REMOTE_STATUS_UNCONFIRMED|REMOTE_SYNC_LOCKED|PROFILE_LOCK_BUSY|SYNC_PARTIAL|ROLLBACK_FAILED|PLUGIN_INSTALL_UNVERIFIED|PROFILE_CHANGED_DURING_SYNC/i.test(detail)) {
+      if (/REMOTE_(?:NODE|CODEX)_MISSING|SSH_REMOTE_STATUS_UNCONFIRMED|REMOTE_ORCHESTRATION_FAILED/i.test(detail)) {
         throw new Error(processFailure("ssh", 1, detail));
       }
       throw error112;
@@ -73799,10 +73956,8 @@ async function readRemoteInfo(target) {
     "set -eu",
     "command -v node >/dev/null 2>&1 || { echo REMOTE_NODE_MISSING >&2; exit 1; }",
     "command -v codex >/dev/null 2>&1 || { echo REMOTE_CODEX_MISSING >&2; exit 1; }",
-    "command -v tar >/dev/null 2>&1 || { echo REMOTE_TAR_MISSING >&2; exit 1; }",
-    "command -v flock >/dev/null 2>&1 || { echo REMOTE_FLOCK_MISSING >&2; exit 1; }",
-    "command -v cmp >/dev/null 2>&1 || { echo REMOTE_CMP_MISSING >&2; exit 1; }",
     `printf 'HOME=%s\\n' "$HOME"`,
+    `printf 'CODEX_HOME=%s\\n' "\${CODEX_HOME:-}"`,
     `printf 'NODE_VERSION=%s\\n' "$(node --version)"`,
     `printf 'CODEX_VERSION=%s\\n' "$(codex --version 2>/dev/null | head -n 1)"`
   ].join("\n");
@@ -73820,23 +73975,25 @@ async function readRemoteInfo(target) {
   }
   const nodeMajor = Number(nodeVersion.replace(/^v/, "").split(".")[0]);
   if (!Number.isInteger(nodeMajor) || nodeMajor < 18) {
-    throw new Error("Remote Node.js 18 or newer is required to run the Codex plugin.");
+    throw new Error("Remote Node.js 18 or newer is required to apply the orchestration files.");
   }
-  return { home, nodeVersion, codexVersion };
+  return { home, codexHome: fields.get("CODEX_HOME"), nodeVersion, codexVersion };
 }
-function resolveRemoteCodexHome(input2, remoteHome) {
-  const value = input2?.trim() || "~/.codex";
+function resolveRemoteCodexHome(input2, remote) {
+  const remoteHome = remote.home;
+  const value = input2?.trim() || remote.codexHome || "~/.codex";
+  if (/[\r\n\0`]/.test(value)) throw new Error("Remote CODEX_HOME contains invalid characters.");
   if (value.split("/").includes("..")) throw new Error("Remote CODEX_HOME cannot contain parent-directory segments.");
   let resolved;
   if (value === "~") resolved = remoteHome;
   else if (value.startsWith("~/")) {
     const suffix = value.slice(2);
     if (!suffix || suffix.startsWith("/")) throw new Error("Remote CODEX_HOME after ~/ must be a path within the remote home directory.");
-    resolved = path8.posix.resolve(remoteHome, suffix);
+    resolved = path9.posix.resolve(remoteHome, suffix);
     if (resolved !== remoteHome && !resolved.startsWith(`${remoteHome.replace(/\/$/, "")}/`)) {
       throw new Error("Remote CODEX_HOME must stay within the remote home directory when using ~/.");
     }
-  } else if (value.startsWith("/")) resolved = path8.posix.normalize(value);
+  } else if (value.startsWith("/")) resolved = path9.posix.normalize(value);
   else throw new Error("Remote CODEX_HOME must be absolute or start with ~/.");
   if (resolved === "/") throw new Error("Remote CODEX_HOME cannot be the filesystem root.");
   return resolved;
@@ -73844,281 +74001,37 @@ function resolveRemoteCodexHome(input2, remoteHome) {
 function shellQuote(value) {
   return `'${value.replace(/'/g, `'\\''`)}'`;
 }
-function safeProfileConfiguration() {
-  const result = getModelConfiguration();
-  if (!result.configured) return { configured: false };
-  const configuration = {
-    schemaVersion: 1,
-    profiles: Object.fromEntries(PROFILE_NAMES.map((name) => [
-      name,
-      result.configuration.profiles[name].map((candidate) => ({
-        model: candidate.model,
-        ...candidate.reasoningEffort ? { reasoningEffort: candidate.reasoningEffort } : {}
-      }))
-    ])),
-    agents: Object.fromEntries(Object.entries(result.configuration.agents))
-  };
-  return { configured: true, json: `${JSON.stringify(configuration, null, 2)}
-` };
-}
-function copyIfPresent(from, to) {
-  if (!existsSync2(from)) throw new Error(`Required installed plugin file is missing: ${path8.basename(from)}.`);
-  if (!lstatSync3(from).isFile()) throw new Error(`Required installed plugin file is not a regular file: ${path8.basename(from)}.`);
-  mkdirSync4(path8.dirname(to), { recursive: true });
-  copyFileSync(from, to);
-}
-function createPayload(remoteCodexHome, profileJson) {
-  const localCodexHome = new PathResolver().codexHome;
-  const installedMarketplace = path8.join(localCodexHome, "my-workbench-plugin-marketplace");
-  const installedPlugin = path8.join(installedMarketplace, "plugins", PLUGIN_NAME);
-  const payloadBase = path8.resolve(os2.tmpdir());
-  const tempRoot = mkdtempSync(path8.join(payloadBase, "subagent-config-sync-"));
-  if (!path8.resolve(tempRoot).startsWith(`${payloadBase}${path8.sep}`)) {
-    throw new Error("Temporary payload escaped the system temporary directory.");
-  }
-  try {
-    const marketplace = path8.join(tempRoot, "marketplace");
-    const plugin = path8.join(marketplace, "plugins", PLUGIN_NAME);
-    const manifestPath = path8.join(installedPlugin, "plugin.json");
-    const manifest = JSON.parse(readFileSync5(manifestPath, "utf8"));
-    if (manifest.name !== PLUGIN_NAME || !manifest.version || !/^\d+\.\d+\.\d+(?:[-+][\w.-]+)?$/.test(manifest.version)) {
-      throw new Error("The installed Subagent Config manifest has an invalid identity or version.");
-    }
-    copyIfPresent(manifestPath, path8.join(plugin, "plugin.json"));
-    copyIfPresent(path8.join(installedPlugin, "assets", "icon.png"), path8.join(plugin, "assets", "icon.png"));
-    copyIfPresent(path8.join(installedPlugin, "assets", "logo.png"), path8.join(plugin, "assets", "logo.png"));
-    for (const filename of [
-      "keyring-win32-x64-msvc-LICENSE.third-party.md",
-      "keyring-linux-x64-gnu-LICENSE.third-party.md",
-      "keyring-linux-arm64-gnu-LICENSE.third-party.md",
-      "keyring-darwin-x64-LICENSE.third-party.md",
-      "keyring-darwin-arm64-LICENSE.third-party.md"
-    ]) {
-      copyIfPresent(path8.join(installedPlugin, "assets", "keyring", "licenses", filename), path8.join(plugin, "assets", "keyring", "licenses", filename));
-    }
-    for (const filename of ["ssh2-LICENSE.txt", "asn1-LICENSE.txt", "bcrypt-pbkdf-LICENSE.txt", "napi-rs-keyring-LICENSE.txt"]) {
-      copyIfPresent(path8.join(installedPlugin, "assets", "third-party-licenses", filename), path8.join(plugin, "assets", "third-party-licenses", filename));
-    }
-    copyIfPresent(path8.join(installedPlugin, "runtime", "server.mjs"), path8.join(plugin, "runtime", "server.mjs"));
-    copyIfPresent(path8.join(installedPlugin, "runtime", "component.html"), path8.join(plugin, "runtime", "component.html"));
-    copyIfPresent(path8.join(installedPlugin, "runtime", "keyring", "index.cjs"), path8.join(plugin, "runtime", "keyring", "index.cjs"));
-    for (const filename of [
-      "keyring.win32-x64-msvc.node",
-      "keyring.linux-x64-gnu.node",
-      "keyring.linux-arm64-gnu.node",
-      "keyring.darwin-x64.node",
-      "keyring.darwin-arm64.node"
-    ]) {
-      copyIfPresent(path8.join(installedPlugin, "runtime", "keyring", "bindings", filename), path8.join(plugin, "runtime", "keyring", "bindings", filename));
-    }
-    const marketplaceMetadata = {
-      name: MARKETPLACE_NAME,
-      interface: { displayName: "My Workbench" },
-      plugins: [{
-        name: PLUGIN_NAME,
-        source: { source: "local", path: `./plugins/${PLUGIN_NAME}` },
-        policy: { installation: "AVAILABLE", authentication: "ON_INSTALL" },
-        category: "Productivity"
-      }]
-    };
-    const marketplaceMetadataPath = path8.join(marketplace, ".agents", "plugins", "marketplace.json");
-    mkdirSync4(path8.dirname(marketplaceMetadataPath), { recursive: true });
-    writeFileSync5(marketplaceMetadataPath, `${JSON.stringify(marketplaceMetadata, null, 2)}
-`, { mode: 384 });
-    const mcp = {
-      $schema: "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
-      mcpServers: {
-        [PLUGIN_NAME]: {
-          type: "stdio",
-          command: "node",
-          args: ["${PLUGIN_ROOT}/runtime/server.mjs"],
-          cwd: "${PLUGIN_ROOT}",
-          env: { CODEX_HOME: remoteCodexHome }
-        }
-      }
-    };
-    writeFileSync5(path8.join(plugin, "mcp.json"), `${JSON.stringify(mcp, null, 2)}
-`, { mode: 384 });
-    if (profileJson) writeFileSync5(path8.join(tempRoot, "profile.json"), profileJson, { mode: 384 });
-    const archiveResult = spawnSync2("tar", ["-cf", "-", "-C", tempRoot, "."], {
-      encoding: null,
-      maxBuffer: 16 * 1024 * 1024,
-      windowsHide: true
-    });
-    if (archiveResult.error || archiveResult.status !== 0 || !archiveResult.stdout) {
-      throw new Error(`Unable to package the installed plugin${archiveResult.error ? `: ${archiveResult.error.message}` : "."}`);
-    }
-    return { tempRoot, archive: archiveResult.stdout, pluginVersion: manifest.version };
-  } catch (error112) {
-    rmSync3(tempRoot, { recursive: true, force: true });
-    throw error112;
-  }
-}
 async function checkSshCodexTarget(input2) {
-  validateTarget(input2);
   const remote = await readRemoteInfo(input2);
-  const codexHome = resolveRemoteCodexHome(input2.codexHome, remote.home);
-  const profile = safeProfileConfiguration();
-  const localCodexHome = new PathResolver().codexHome;
-  const installedPluginPath = path8.join(localCodexHome, "my-workbench-plugin-marketplace", "plugins", PLUGIN_NAME, "plugin.json");
-  if (!existsSync2(installedPluginPath)) throw new Error("The installed local Subagent Config package could not be found.");
-  const localManifest = JSON.parse(readFileSync5(installedPluginPath, "utf8"));
-  if (!localManifest.version) throw new Error("The installed local plugin version could not be read.");
   return {
     target: input2.target,
     port: input2.port ?? null,
     remoteHome: remote.home,
-    codexHome,
+    codexHome: resolveRemoteCodexHome(input2.codexHome, remote),
     nodeVersion: remote.nodeVersion,
-    codexVersion: remote.codexVersion,
-    pluginVersion: localManifest.version,
-    profileConfigured: profile.configured
+    codexVersion: remote.codexVersion
   };
 }
-async function syncSubagentConfigToSsh(input2) {
-  validateTarget(input2);
-  const remote = await readRemoteInfo(input2);
-  const codexHome = resolveRemoteCodexHome(input2.codexHome, remote.home);
-  const profile = safeProfileConfiguration();
-  const payload = createPayload(codexHome, profile.json);
-  const remoteStage = `/tmp/subagent-config-sync-${randomUUID5()}`;
+async function syncOrchestrationToTarget(input2, deployment) {
+  const { codexHome } = await checkSshCodexTarget(input2);
+  const { script, payload } = orchestrationCommand(codexHome, deployment);
+  let result;
   try {
-    const updateMarketplace = "const fs=require('node:fs');const [source,destination,expected]=process.argv.slice(1);let catalog={name:'my-workbench',interface:{displayName:'My Workbench'},plugins:[]};if(fs.existsSync(source)){const stat=fs.lstatSync(source);if(stat.isSymbolicLink()||!stat.isFile())throw Error('Invalid marketplace manifest');catalog=JSON.parse(fs.readFileSync(source,'utf8'));if(catalog.name!=='my-workbench'||!Array.isArray(catalog.plugins))throw Error('Unexpected marketplace manifest');}const entry={name:'subagent-config',source:{source:'local',path:'./plugins/subagent-config'},policy:{installation:'AVAILABLE',authentication:'ON_INSTALL'},category:'Productivity'};const index=catalog.plugins.findIndex(item=>item&&item.name==='subagent-config');if(index<0)catalog.plugins.push(entry);else catalog.plugins[index]={...catalog.plugins[index],...entry};const content=JSON.stringify(catalog,null,2)+'\\n';fs.writeFileSync(destination,content,{mode:0o600,flag:'wx'});fs.writeFileSync(expected,content,{mode:0o600,flag:'wx'});";
-    const validateRemotePaths = "const fs=require('node:fs');const path=require('node:path');for(const target of process.argv.slice(1)){const absolute=path.resolve(target);const parts=absolute.split(path.sep).filter(Boolean);let current=path.parse(absolute).root;for(let i=0;i<parts.length;i++){current=path.join(current,parts[i]);try{const stat=fs.lstatSync(current);if(stat.isSymbolicLink())throw Error('Symbolic link in managed path');if(i<parts.length-1&&!stat.isDirectory())throw Error('Non-directory in managed path')}catch(error){if(error.code==='ENOENT')break;throw error}}}";
-    const copyExclusive = "const fs=require('node:fs');fs.copyFileSync(process.argv[1],process.argv[2],fs.constants.COPYFILE_EXCL);";
-    const commitProfile = `const fs=require('node:fs');const crypto=require('node:crypto');const [live,backup,temp,hadPrevious]=process.argv.slice(1);const lock=live+'.lock',owner=lock+'/owner.json',token=crypto.randomUUID(),deadline=Date.now()+30000;let owned=false;while(!owned){let created=false;try{fs.mkdirSync(lock,{mode:448});created=true;fs.writeFileSync(owner,JSON.stringify({token}),{flag:'wx',mode:384});owned=true}catch(error){if(created){try{fs.unlinkSync(owner)}catch{}try{fs.rmdirSync(lock)}catch{}throw error}if(error.code!=='EEXIST')throw error;try{const stat=fs.lstatSync(lock);if(stat.isSymbolicLink()||!stat.isDirectory())throw Error('PROFILE_LOCK_UNSAFE')}catch(error){if(error.message==='PROFILE_LOCK_UNSAFE')throw error}if(Date.now()>=deadline)throw Error('PROFILE_LOCK_BUSY');Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,25)}}try{if(hadPrevious==='true'){const stat=fs.lstatSync(live);if(stat.isSymbolicLink()||!stat.isFile()||!fs.readFileSync(live).equals(fs.readFileSync(backup)))throw Error('PROFILE_CHANGED_DURING_SYNC')}else{try{fs.lstatSync(live);throw Error('PROFILE_CHANGED_DURING_SYNC')}catch(error){if(error.code!=='ENOENT')throw error}}const tempStat=fs.lstatSync(temp);if(tempStat.isSymbolicLink()||!tempStat.isFile())throw Error('Invalid staged profile');fs.renameSync(temp,live)}finally{try{const record=JSON.parse(fs.readFileSync(owner,'utf8'));if(record.token===token){fs.unlinkSync(owner);fs.rmdirSync(lock)}}catch{}}`;
-    const commitMarketplace = "const fs=require('node:fs');const [live,backup,temp,expected,hadPrevious]=process.argv.slice(1);if(hadPrevious==='true'){if(!fs.readFileSync(live).equals(fs.readFileSync(backup)))throw Error('Marketplace changed during sync')}else{try{fs.lstatSync(live);throw Error('Marketplace appeared during sync')}catch(error){if(error.code!=='ENOENT')throw error}}if(!fs.readFileSync(temp).equals(fs.readFileSync(expected)))throw Error('Marketplace payload mismatch');try{const stat=fs.lstatSync(live);if(stat.isSymbolicLink()||!stat.isFile())throw Error('Marketplace destination changed')}catch(error){if(error.code!=='ENOENT')throw error}fs.renameSync(temp,live);";
-    const renamePath = "require('node:fs').renameSync(process.argv[1],process.argv[2]);";
-    const recordPluginIdentity = "const fs=require('node:fs');const [plugin,record]=process.argv.slice(1);const stat=fs.lstatSync(plugin);if(!stat.isDirectory()||stat.isSymbolicLink())process.exit(2);fs.writeFileSync(record,stat.dev+':'+stat.ino+'\\n',{flag:'wx',mode:0o600});";
-    const verifyPluginIdentity = "const fs=require('node:fs');const path=require('node:path');const [expected,plugin,record]=process.argv.slice(1);const stat=fs.lstatSync(plugin);if(!stat.isDirectory()||stat.isSymbolicLink()||fs.readFileSync(record,'utf8').trim()!==stat.dev+':'+stat.ino)process.exit(2);function equal(a,b){const x=fs.lstatSync(a),y=fs.lstatSync(b);if(x.isSymbolicLink()||y.isSymbolicLink())return x.isSymbolicLink()&&y.isSymbolicLink()&&fs.readlinkSync(a)===fs.readlinkSync(b);if(x.isDirectory()!==y.isDirectory()||x.isFile()!==y.isFile())return false;if(x.isFile())return fs.readFileSync(a).equals(fs.readFileSync(b));if(!x.isDirectory())return false;const left=fs.readdirSync(a).sort(),right=fs.readdirSync(b).sort();return left.length===right.length&&left.every((name,index)=>name===right[index]&&equal(path.join(a,name),path.join(b,name)))}if(!equal(expected,plugin))process.exit(2);";
-    const installedVersion = "const fs=require('node:fs');const result=JSON.parse(fs.readFileSync(process.argv[1],'utf8'));const plugin=result.installed?.find(item=>item.pluginId==='subagent-config@my-workbench'&&item.installed&&item.enabled);if(!plugin?.version)process.exit(2);process.stdout.write(plugin.version);";
-    const script = [
-      "set -eu",
-      "umask 077",
-      `stage=${shellQuote(remoteStage)}`,
-      `codex_home=${shellQuote(codexHome)}`,
-      `sync_id=${shellQuote(path8.posix.basename(remoteStage).slice("subagent-config-sync-".length))}`,
-      'marketplace="$codex_home/my-workbench-plugin-marketplace"',
-      'plugin_dir="$marketplace/plugins/subagent-config"',
-      'plugin_next="$marketplace/plugins/.subagent-config.next.$sync_id"',
-      'plugin_previous="$marketplace/plugins/.subagent-config.previous.$sync_id"',
-      'plugin_rollback="$marketplace/plugins/.subagent-config.rollback.$sync_id"',
-      'manifest="$marketplace/.agents/plugins/marketplace.json"',
-      'manifest_tmp="$marketplace/.agents/plugins/.marketplace.json.sync.$sync_id"',
-      'manifest_backup="$marketplace/.agents/plugins/.marketplace.json.backup.$sync_id"',
-      'manifest_expected="$stage/marketplace.expected.json"',
-      'lock="$marketplace/.subagent-config-sync.lock"',
-      'profile_path="$codex_home/my-workbench-config.json"',
-      'profile_backup="$codex_home/.my-workbench-config.backup.$sync_id"',
-      "profile_tmp=",
-      "sync_complete=false",
-      "cleanup_done=false",
-      "stage_owned=false",
-      "lock_owned=false",
-      "lock_fd_open=false",
-      "plugin_had_previous=false",
-      "plugin_new_installed=false",
-      "plugin_restore_safe=true",
-      "manifest_had_previous=false",
-      "manifest_new_installed=false",
-      "profile_had_previous=false",
-      "profile_new_installed=false",
-      "codex_cli_changed=false",
-      "profile_synced=false",
-      "cleanup() {",
-      "  trap '' HUP INT TERM",
-      '  [ "$cleanup_done" = true ] && return 0',
-      "  cleanup_done=true",
-      "  rollback_failed=false",
-      '  if [ "$lock_owned" = true ]; then',
-      '    if [ "$sync_complete" != true ]; then',
-      '      if [ "$codex_cli_changed" != true ]; then',
-      `        if [ "$plugin_new_installed" = true ]; then if node -e ${shellQuote(renamePath)} "$plugin_dir" "$plugin_rollback"; then if node -e ${shellQuote(verifyPluginIdentity)} "$stage/marketplace/plugins/subagent-config" "$plugin_rollback" "$stage/plugin.identity"; then if ! rm -rf -- "$plugin_rollback"; then rollback_failed=true; plugin_restore_safe=false; fi; else rollback_failed=true; plugin_restore_safe=false; if [ ! -e "$plugin_dir" ] && [ ! -L "$plugin_dir" ]; then node -e ${shellQuote(renamePath)} "$plugin_rollback" "$plugin_dir" || true; fi; fi; else rollback_failed=true; plugin_restore_safe=false; fi; fi`,
-      `        if [ "$plugin_had_previous" = true ]; then if [ "$plugin_restore_safe" = true ] && [ -d "$plugin_previous" ]; then if ! node -e ${shellQuote(renamePath)} "$plugin_previous" "$plugin_dir"; then rollback_failed=true; fi; else rollback_failed=true; fi; fi`,
-      `        if [ "$manifest_new_installed" = true ]; then if [ "$manifest_had_previous" = true ]; then if [ -f "$manifest_backup" ] && cmp -s "$manifest" "$manifest_expected"; then if ! node -e ${shellQuote(renamePath)} "$manifest_backup" "$manifest"; then rollback_failed=true; fi; else rollback_failed=true; fi; elif cmp -s "$manifest" "$manifest_expected"; then rm -f -- "$manifest" || rollback_failed=true; else rollback_failed=true; fi; fi`,
-      `        if [ "$profile_new_installed" = true ]; then if [ "$profile_had_previous" = true ]; then if [ -f "$profile_backup" ] && cmp -s "$profile_path" "$stage/profile.json"; then if ! node -e ${shellQuote(renamePath)} "$profile_backup" "$profile_path"; then rollback_failed=true; fi; else rollback_failed=true; fi; elif cmp -s "$profile_path" "$stage/profile.json"; then rm -f -- "$profile_path" || rollback_failed=true; else rollback_failed=true; fi; fi`,
-      "      fi",
-      "    fi",
-      `    if [ "$codex_cli_changed" = true ] && [ "$sync_complete" != true ]; then echo 'SYNC_PARTIAL: the remote Codex CLI changed plugin registration; new files and recovery backups were retained.' >&2; fi`,
-      `    if [ "$rollback_failed" = true ]; then echo 'ROLLBACK_FAILED: backup files were retained for recovery.' >&2; fi`,
-      '    if [ "$sync_complete" = true ] || { [ "$rollback_failed" = false ] && [ "$codex_cli_changed" != true ]; }; then rm -f -- "$profile_backup" "$manifest_backup"; rm -rf -- "$plugin_previous"; fi',
-      '    if [ -n "$profile_tmp" ]; then rm -f -- "$profile_tmp" 2>/dev/null || true; fi',
-      '    rm -f -- "$manifest_tmp" 2>/dev/null || true',
-      '    rm -rf -- "$plugin_next" 2>/dev/null || true',
-      "  fi",
-      '  if [ "$lock_fd_open" = true ]; then exec 9>&-; fi',
-      '  if [ "$stage_owned" = true ]; then rm -rf -- "$stage"; fi',
-      "}",
-      "trap cleanup EXIT",
-      "trap 'exit 1' HUP INT TERM",
-      'mkdir -m 700 "$stage"',
-      "stage_owned=true",
-      'tar -xf - -C "$stage"',
-      `node -e ${shellQuote(validateRemotePaths)} "$codex_home" "$marketplace" "$marketplace/.agents/plugins" "$marketplace/plugins"`,
-      'mkdir -p "$codex_home" "$marketplace/.agents/plugins" "$marketplace/plugins"',
-      `if [ -L "$lock" ] || { [ -e "$lock" ] && [ ! -f "$lock" ]; }; then echo 'The remote sync lock path is not a regular file.' >&2; exit 1; fi`,
-      'exec 9>>"$lock"',
-      "lock_fd_open=true",
-      "if ! flock -n 9; then echo 'Another Subagent Config sync is already running for this CODEX_HOME.' >&2; exit 1; fi",
-      "lock_owned=true",
-      'export CODEX_HOME="$codex_home"',
-      `if [ -L "$manifest" ] || { [ -e "$manifest" ] && [ ! -f "$manifest" ]; }; then echo 'The remote marketplace manifest is not a regular file.' >&2; exit 1; fi`,
-      `if [ -f "$manifest" ]; then node -e ${shellQuote(copyExclusive)} "$manifest" "$manifest_backup"; manifest_had_previous=true; fi`,
-      `node -e ${shellQuote(updateMarketplace)} "$manifest_backup" "$manifest_tmp" "$manifest_expected"`,
-      "trap '' HUP INT TERM",
-      `if node -e ${shellQuote(commitMarketplace)} "$manifest" "$manifest_backup" "$manifest_tmp" "$manifest_expected" "$manifest_had_previous"; then manifest_new_installed=true; else trap 'exit 1' HUP INT TERM; exit 1; fi`,
-      "trap 'exit 1' HUP INT TERM",
-      'mkdir -m 700 "$plugin_next"',
-      'cp -R "$stage/marketplace/plugins/subagent-config/." "$plugin_next/"',
-      `node -e ${shellQuote(recordPluginIdentity)} "$plugin_next" "$stage/plugin.identity"`,
-      `if [ -L "$plugin_dir" ] || { [ -e "$plugin_dir" ] && [ ! -d "$plugin_dir" ]; }; then echo 'The remote plugin path is not a directory.' >&2; exit 1; fi`,
-      `if [ -d "$plugin_dir" ]; then trap '' HUP INT TERM; if node -e ${shellQuote(renamePath)} "$plugin_dir" "$plugin_previous"; then plugin_had_previous=true; else trap 'exit 1' HUP INT TERM; exit 1; fi; trap 'exit 1' HUP INT TERM; fi`,
-      "trap '' HUP INT TERM",
-      `if node -e ${shellQuote(renamePath)} "$plugin_next" "$plugin_dir"; then plugin_new_installed=true; else trap 'exit 1' HUP INT TERM; exit 1; fi`,
-      "trap 'exit 1' HUP INT TERM",
-      `if [ -f "$stage/profile.json" ]; then if [ -L "$profile_path" ] || { [ -e "$profile_path" ] && [ ! -f "$profile_path" ]; }; then echo 'The remote model profile path is not a regular file.' >&2; exit 1; fi; if [ -f "$profile_path" ]; then node -e ${shellQuote(copyExclusive)} "$profile_path" "$profile_backup"; profile_had_previous=true; fi; profile_tmp="$codex_home/.my-workbench-config.sync.$sync_id"; node -e ${shellQuote(copyExclusive)} "$stage/profile.json" "$profile_tmp"; chmod 600 "$profile_tmp"; fi`,
-      "codex_cli_changed=true",
-      'if ! codex plugin marketplace add "$marketplace" --json 9>&- >/dev/null 2>&1; then echo SYNC_PARTIAL >&2; exit 1; fi',
-      "if ! codex plugin add subagent-config@my-workbench --json 9>&- >/dev/null 2>&1; then echo SYNC_PARTIAL >&2; exit 1; fi",
-      `if [ -n "$profile_tmp" ]; then trap '' HUP INT TERM; if node -e ${shellQuote(commitProfile)} "$profile_path" "$profile_backup" "$profile_tmp" "$profile_had_previous"; then profile_new_installed=true; profile_tmp=; profile_synced=true; else trap 'exit 1' HUP INT TERM; exit 1; fi; trap 'exit 1' HUP INT TERM; fi`,
-      'codex plugin list --json 9>&- > "$stage/plugin-list.json" || { echo PLUGIN_INSTALL_UNVERIFIED >&2; exit 1; }',
-      `remote_plugin_version=$(node -e ${shellQuote(installedVersion)} "$stage/plugin-list.json") || { echo PLUGIN_INSTALL_UNVERIFIED >&2; exit 1; }`,
-      `if [ "$remote_plugin_version" != ${shellQuote(payload.pluginVersion)} ]; then echo PLUGIN_INSTALL_UNVERIFIED >&2; exit 1; fi`,
-      "sync_complete=true",
-      `printf 'SYNCED_PLUGIN_VERSION=%s\\n' "$remote_plugin_version"`,
-      `printf 'PROFILE_SYNCED=%s\\n' "$profile_synced"`
-    ].join("\n");
-    let result;
-    try {
-      result = await runSsh(input2, `sh -c ${shellQuote(script)}`, payload.archive, 12e4, true);
-    } catch (error112) {
-      const message = error112 instanceof Error ? error112.message : "";
-      if (/^ssh timed out\.$|^The SSH process closed before receiving|^The SSH input stream failed\.|^The SSH operation failed\.|^SSH could not connect to the target\./.test(message)) {
-        throw new Error("The SSH connection ended before the sync was confirmed. It may have partially completed. Inspect the remote plugin and recovery copies before retrying.");
-      }
-      throw error112;
+    result = await runSsh(input2, "node --input-type=commonjs -e " + shellQuote(script), payload, 12e4, true);
+  } catch (error112) {
+    const message = error112 instanceof Error ? error112.message : "";
+    if (/timed out|closed before receiving|input stream failed|SSH_REMOTE_STATUS_UNCONFIRMED/i.test(message)) {
+      throw new Error("SSH ended before sync was confirmed. Inspect the remote MyWorkbench files before retrying.");
     }
-    const fields = /* @__PURE__ */ new Map();
-    for (const line of result.stdout.split(/\r?\n/)) {
-      const separator = line.indexOf("=");
-      if (separator > 0) fields.set(line.slice(0, separator), line.slice(separator + 1).trim());
-    }
-    if (fields.get("SYNCED_PLUGIN_VERSION") !== payload.pluginVersion || fields.get("PROFILE_SYNCED") !== String(profile.configured)) {
-      throw new Error("The remote Codex did not confirm the completed sync.");
-    }
-    return {
-      synced: true,
-      target: input2.target,
-      port: input2.port ?? null,
-      codexHome,
-      pluginVersion: payload.pluginVersion,
-      profileSynced: fields.get("PROFILE_SYNCED") === "true"
-    };
-  } finally {
-    const tempRoot = path8.resolve(payload.tempRoot);
-    const tempBase = path8.resolve(os2.tmpdir());
-    if (tempRoot.startsWith(`${tempBase}${path8.sep}`)) rmSync3(tempRoot, { recursive: true, force: true });
+    throw error112;
   }
+  if (!result.stdout.split(/\r?\n/).includes("MY_WORKBENCH_SYNC_COMPLETE")) {
+    throw new Error("The remote Codex did not confirm the completed MyWorkbench sync.");
+  }
+  return { synced: true, target: input2.target, port: input2.port ?? null, codexHome };
+}
+async function syncSubagentConfigToSsh(input2) {
+  return await syncOrchestrationToTarget(input2, readOrchestration(new PathResolver().codexHome));
 }
 var sshSyncBatches = /* @__PURE__ */ new Map();
 function snapshotBatch(batch) {
@@ -74136,6 +74049,7 @@ function startSshSyncBatch(servers) {
     if (active.serverIds.length === servers.length && active.serverIds.every((id, index) => id === servers[index].id)) return snapshotBatch(active);
     throw new Error("A different sync-all batch is already running. Refresh its progress before starting another.");
   }
+  const deployment = readOrchestration(new PathResolver().codexHome);
   const batch = {
     batchId: randomUUID5(),
     serverIds: servers.map((server) => server.id),
@@ -74153,8 +74067,8 @@ function startSshSyncBatch(servers) {
       const server = servers[index];
       batch.results[index].state = "syncing";
       try {
-        const result = await syncSubagentConfigToSsh(server);
-        batch.results[index] = { id: server.id, name: server.name, state: "synced", pluginVersion: result.pluginVersion, codexHome: result.codexHome };
+        const result = await syncOrchestrationToTarget(server, deployment);
+        batch.results[index] = { id: server.id, name: server.name, state: "synced", codexHome: result.codexHome };
         batch.syncedCount += 1;
       } catch (error112) {
         batch.results[index] = {
@@ -74328,15 +74242,15 @@ async function beginSshPasswordEntry(serverId, origin) {
 }
 
 // server/index.ts
-var UI_RESOURCE_URI = "ui://subagent-config/v21.html";
+var UI_RESOURCE_URI = "ui://subagent-config/v22.html";
 function createMcpServer() {
   const server = new McpServer({
     name: "subagent-config",
-    version: "0.2.14"
+    version: "0.2.15"
   });
   new OpenAIExtensions(server);
   G(server, "subagent-config", UI_RESOURCE_URI, {}, async () => {
-    const uiBundle = readFileSync6(path9.join(path9.dirname(fileURLToPath2(import.meta.url)), "component.html"), "utf8");
+    const uiBundle = readFileSync6(path10.join(path10.dirname(fileURLToPath2(import.meta.url)), "component.html"), "utf8");
     return {
       contents: [
         {
@@ -74425,30 +74339,24 @@ function createMcpServer() {
       }
     }
   );
-  server.registerTool("get_model_configuration", {
-    title: "Get model profiles",
-    description: "Read the user-owned Codex model profile configuration.",
-    inputSchema: external_exports.object({}).strict(),
-    annotations: { readOnlyHint: true, openWorldHint: false }
-  }, async () => {
-    try {
-      const result = getModelConfiguration();
-      return { content: [{ type: "text", text: result.configured ? "Model profiles loaded." : "Model profiles need configuration." }], structuredContent: result };
-    } catch (error112) {
-      return { isError: true, content: [{ type: "text", text: error112 instanceof Error ? error112.message : "Unable to read model profiles." }] };
-    }
-  });
-  server.registerTool("save_model_configuration", {
-    title: "Save model profiles",
-    description: "Save ordered Codex model candidates and MyWorkbench agent profile assignments.",
-    inputSchema: external_exports.object({ configuration: external_exports.unknown(), fileRevision: external_exports.string().nullable() }).strict(),
+  server.registerTool("update_agent_model", {
+    title: "Save agent model",
+    description: "Set model options on a scanned agent TOML. Use null to inherit the session model or reasoning effort.",
+    inputSchema: external_exports.object({
+      agentId: external_exports.string().min(1).max(1024),
+      fileRevision: external_exports.string().min(1).max(128),
+      model: external_exports.string().min(1).max(256).nullable(),
+      modelReasoningEffort: external_exports.string().min(1).max(32).nullable(),
+      modelReasoningSummary: external_exports.enum(["auto", "concise", "detailed"]).nullable().optional(),
+      modelVerbosity: external_exports.enum(["low", "medium", "high"]).nullable().optional()
+    }).strict(),
     annotations: { destructiveHint: true, idempotentHint: true, openWorldHint: false, readOnlyHint: false }
-  }, async ({ configuration, fileRevision }) => {
+  }, async (input2) => {
     try {
-      const result = saveModelConfiguration(configuration, fileRevision);
-      return { content: [{ type: "text", text: "Model profiles saved for new chats." }], structuredContent: result };
+      const result = await updateAgentModelTool(input2);
+      return { content: [{ type: "text", text: "Agent model saved for new chats." }], structuredContent: result };
     } catch (error112) {
-      return { isError: true, content: [{ type: "text", text: error112 instanceof Error ? error112.message : "Unable to save model profiles." }] };
+      return { isError: true, content: [{ type: "text", text: error112 instanceof Error ? error112.message : "Unable to save agent model." }] };
     }
   });
   server.registerTool("get_ssh_servers", {
@@ -74521,7 +74429,7 @@ function createMcpServer() {
   const sshServerIdSchema = external_exports.object({ serverId: external_exports.string().uuid() }).strict();
   server.registerTool("check_ssh_codex_target", {
     title: "Check SSH Codex target",
-    description: "Check SSH connectivity and confirm remote Node.js, Codex CLI, and the local plugin package version. Does not change the remote host.",
+    description: "Check SSH connectivity and confirm remote Node.js, Codex CLI, and the local MyWorkbench deployment. Does not change the remote host.",
     inputSchema: sshServerIdSchema,
     annotations: { readOnlyHint: true, openWorldHint: true }
   }, async ({ serverId }) => {
@@ -74533,23 +74441,23 @@ function createMcpServer() {
     }
   });
   server.registerTool("sync_subagent_config_to_ssh", {
-    title: "Sync Subagent Config over SSH",
-    description: "Install or update the Subagent Config plugin on a user-selected remote Codex and copy the sanitized MyWorkbench model profiles. Requires explicit overwrite confirmation. Does not sync provider credentials or Codex settings.",
+    title: "Sync MyWorkbench orchestration over SSH",
+    description: "Copy the MyWorkbench agents, policy, and solutions to remote Codex and update the managed loader block. Requires explicit overwrite confirmation.",
     inputSchema: sshServerIdSchema.extend({
-      confirmOverwrite: external_exports.literal(true).describe("Confirm replacing the remote Subagent Config plugin and model profile file.")
+      confirmOverwrite: external_exports.literal(true).describe("Confirm replacing the remote MyWorkbench orchestration files.")
     }).strict(),
     annotations: { destructiveHint: true, idempotentHint: true, openWorldHint: true, readOnlyHint: false }
   }, async ({ serverId, confirmOverwrite: _confirmOverwrite }) => {
     try {
       const result = await syncSubagentConfigToSsh(getSshServer(serverId));
-      return { content: [{ type: "text", text: "Subagent Config synced. Restart remote Codex to reload it." }], structuredContent: result };
+      return { content: [{ type: "text", text: "MyWorkbench orchestration synced. Restart remote Codex to reload it." }], structuredContent: result };
     } catch (error112) {
-      return { isError: true, content: [{ type: "text", text: error112 instanceof Error ? error112.message : "Unable to sync Subagent Config over SSH." }] };
+      return { isError: true, content: [{ type: "text", text: error112 instanceof Error ? error112.message : "Unable to sync MyWorkbench over SSH." }] };
     }
   });
   server.registerTool("sync_subagent_config_to_all_ssh", {
-    title: "Sync Subagent Config to all SSH servers",
-    description: "Sync the current Subagent Config plugin and sanitized model profiles to every saved SSH server. Requires explicit overwrite confirmation.",
+    title: "Sync MyWorkbench to all SSH servers",
+    description: "Sync the local MyWorkbench orchestration files to the selected saved SSH servers. Requires explicit overwrite confirmation.",
     inputSchema: external_exports.object({ serverIds: external_exports.array(external_exports.string().uuid()).min(1).max(50), confirmOverwrite: external_exports.literal(true) }).strict(),
     annotations: { destructiveHint: true, idempotentHint: true, openWorldHint: true, readOnlyHint: false }
   }, async ({ serverIds, confirmOverwrite: _confirmOverwrite }) => {
@@ -74570,7 +74478,7 @@ function createMcpServer() {
     annotations: { readOnlyHint: true, openWorldHint: false }
   }, async ({ batchId }) => {
     const result = getSshSyncBatch(batchId);
-    const message = result.status === "unknown" ? "The sync batch status is no longer available; inspect remote plugin state before retrying." : `Sync batch is ${result.status}.`;
+    const message = result.status === "unknown" ? "The sync batch status is no longer available. Inspect the remote deployment before retrying." : `Sync batch is ${result.status}.`;
     return { content: [{ type: "text", text: message }], structuredContent: result };
   });
   return server;

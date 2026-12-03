@@ -84,7 +84,9 @@ test('ChatGPT alias deploys native agents into CODEX_HOME without changing confi
   assert.ok(existsSync(join(marketplace, 'plugins/subagent-config/runtime/component.html')));
   const mcp = JSON.parse(readFileSync(join(marketplace, 'plugins/subagent-config/mcp.json'), 'utf8'));
   assert.equal(mcp.mcpServers['subagent-config'].env.CODEX_HOME, f.config);
-  assert.match(readFileSync(join(f.config, 'my-workbench-orchestrator.md'), 'utf8'), /my-workbench-config\.json[\s\S]*reasoning_effort/);
+  const policy = readFileSync(join(f.config, 'my-workbench-orchestrator.md'), 'utf8');
+  assert.match(policy, /custom agent's TOML model settings[\s\S]*model_reasoning_effort/);
+  assert.doesNotMatch(policy, /my-workbench-config\.json/);
   const pluginCalls = readFileSync(f.codexLog, 'utf8').trim().split('\n').map(JSON.parse);
   assert.deepEqual(pluginCalls.at(-2), ['plugin', 'marketplace', 'add', marketplace, '--json']);
   assert.deepEqual(pluginCalls.at(-1), ['plugin', 'add', 'subagent-config@my-workbench', '--json']);

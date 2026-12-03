@@ -4,6 +4,7 @@ type AgentListProps = {
   agents: AgentModelConfiguration[];
   selectedId: string | null;
   loading: boolean;
+  hasUnsavedChanges: boolean;
   projectRoot: string | null;
   onRefresh: () => void;
   onSelect: (agent: AgentModelConfiguration) => void;
@@ -22,7 +23,7 @@ function scopeLabel(agent: AgentModelConfiguration): string {
   return agent.scope === "personal" ? "Personal" : "Current Project";
 }
 
-export function AgentList({ agents, selectedId, loading, projectRoot, onRefresh, onSelect }: AgentListProps) {
+export function AgentList({ agents, selectedId, loading, hasUnsavedChanges, projectRoot, onRefresh, onSelect }: AgentListProps) {
   const groups: { title: string; scope: AgentModelConfiguration["scope"] }[] = [
     { title: "Personal", scope: "personal" },
     ...(projectRoot ? [{ title: "Current Project", scope: "project" as const }] : []),
@@ -35,7 +36,7 @@ export function AgentList({ agents, selectedId, loading, projectRoot, onRefresh,
         <button
           className="icon-button"
           onClick={onRefresh}
-          disabled={loading}
+          disabled={loading || hasUnsavedChanges}
           type="button"
           aria-label={loading ? "Refreshing agents" : "Refresh agents"}
           title={loading ? "Refreshing agents" : "Refresh agents"}
@@ -66,6 +67,7 @@ export function AgentList({ agents, selectedId, loading, projectRoot, onRefresh,
                     type="button"
                     className={agent.id === selectedId ? "selected" : ""}
                     aria-current={agent.id === selectedId ? "true" : undefined}
+                    disabled={loading || (hasUnsavedChanges && agent.id !== selectedId)}
                     onClick={() => onSelect(agent)}
                   >
                     <span className="agent-name">{agent.name || "(invalid name)"}</span>

@@ -141,7 +141,7 @@ export function saveSshServer(input: SshServerInput): SshServer {
   if (input.port !== undefined && (!Number.isInteger(input.port) || input.port < 1 || input.port > 65535)) {
     throw new Error("SSH port must be an integer from 1 to 65535.");
   }
-  const codexHome = input.codexHome.trim() || "~/.codex";
+  const codexHome = input.codexHome.trim();
   if (codexHome.length > 1024 || /[\r\n\0]/.test(codexHome)) throw new Error("Remote CODEX_HOME contains invalid characters.");
   if (!["agent", "key-file", "password"].includes(input.authentication)) throw new Error("Choose a supported SSH authentication method.");
   const keyFilePath = input.authentication === "key-file" ? input.keyFilePath?.trim() : undefined;

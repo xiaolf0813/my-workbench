@@ -3,7 +3,7 @@ import { InstructionsViewer } from "./InstructionsViewer";
 import { StatusMessage, type Status } from "./StatusMessage";
 import type { AgentModelConfiguration, ModelCatalog } from "../types";
 
-type FormValues = {
+export type FormValues = {
   model: string;
   effort: string;
   summary: string;
@@ -71,16 +71,24 @@ export function AgentModelForm({
   const unsupportedEffort = Boolean(
     selectedModel?.slug && values?.effort && !selectedModel.supportedReasoningEfforts.includes(values.effort),
   );
-  const unknownModel = Boolean(values?.model && catalog && !catalog.models.some((model) => model.slug === values.model));
+  const unknownModel = Boolean(values?.model && !selectedModel);
   const canSave = agent.editable && dirty && !unsupportedEffort && !unknownModel;
-  const availability = selectedModel?.available ?? null;
 
   function update<K extends keyof FormValues>(key: K, value: string) {
     setValues((current) => (current ? { ...current, [key]: value } : current));
   }
 
+  function chooseModel(model: string) {
+    const options = catalog?.models.find((entry) => entry.slug === model)?.supportedReasoningEfforts;
+    setValues((current) => current && {
+      ...current,
+      model,
+      effort: options && !options.includes(current.effort) ? "" : current.effort,
+    });
+  }
+
   async function save() {
-    if (!agent.editable || !values || !agent.fileRevision) return;
+    if (!agent?.editable || !values || !agent.fileRevision) return;
     setStatus({ kind: "info", message: "Saving..." });
     try {
       await onSave(agent, values);
@@ -95,19 +103,25 @@ export function AgentModelForm({
       <header className="detail-header">
         <h1>{agent.name || "(invalid agent)"}</h1>
         {dirty ? (
-          <button
-            type="button"
-            className="icon-button"
-            onClick={save}
-            disabled={!canSave || status.kind === "info"}
-            aria-label={`Save ${agent.name}'s model configuration`}
-            title="Save changes"
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M5 3h11l3 3v15H5z" />
-              <path d="M8 3v6h8V3M8 21v-7h8v7" />
-            </svg>
-          </button>
+          <div className="model-actions">
+            <button type="button" disabled={status.kind === "info"} onClick={() => {
+              setValues(loaded);
+              setStatus({ kind: "idle", message: "" });
+            }}>Discard changes</button>
+            <button
+              type="button"
+              className="icon-button"
+              onClick={save}
+              disabled={!canSave || status.kind === "info"}
+              aria-label={`Save ${agent.name}'s model configuration`}
+              title="Save changes"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M5 3h11l3 3v15H5z" />
+                <path d="M8 3v6h8V3M8 21v-7h8v7" />
+              </svg>
+            </button>
+          </div>
         ) : null}
       </header>
       {agent.parseError ? <StatusMessage status={{ kind: "error", message: agent.parseError }} /> : null}
@@ -120,8 +134,8 @@ export function AgentModelForm({
           <select
             id="model-choice"
             value={modelChoice}
-            onChange={(event) => update("model", event.target.value)}
-            disabled={!agent.editable}
+            onChange={(event) => chooseModel(event.target.value)}
+            disabled={!agent.editable || status.kind === "info"}
             aria-describedby={unknownModel ? "model-choice-error" : undefined}
           >
             <option value="">
@@ -134,7 +148,7 @@ export function AgentModelForm({
             ) : null}
             {catalog?.models.map((model) => (
               <option key={model.slug} value={model.slug}>
-                {model.displayName} ({model.slug})
+                {model.displayName === model.slug ? model.slug : `${model.displayName} (${model.slug})`}
               </option>
             ))}
           </select>
@@ -150,7 +164,7 @@ export function AgentModelForm({
           id="effort"
           value={values?.effort ?? ""}
           onChange={(event) => update("effort", event.target.value)}
-          disabled={!agent.editable}
+          disabled={!agent.editable || status.kind === "info"}
         >
           <option value="">Inherit reasoning effort</option>
           {(selectedModel?.supportedReasoningEfforts ?? catalog?.supportedReasoningEfforts ?? []).map((effort) => (
@@ -165,7 +179,7 @@ export function AgentModelForm({
           id="summary"
           value={values?.summary ?? ""}
           onChange={(event) => update("summary", event.target.value)}
-          disabled={!agent.editable}
+          disabled={!agent.editable || status.kind === "info"}
         >
           <option value="">Not set</option>
           {["auto", "concise", "detailed"].map((summary) => (
@@ -180,7 +194,7 @@ export function AgentModelForm({
           id="verbosity"
           value={values?.verbosity ?? ""}
           onChange={(event) => update("verbosity", event.target.value)}
-          disabled={!agent.editable}
+          disabled={!agent.editable || status.kind === "info"}
         >
           <option value="">Not set</option>
           {["low", "medium", "high"].map((verbosity) => (
@@ -191,9 +205,6 @@ export function AgentModelForm({
         </select>
         </div>
 
-        {values?.model && !unknownModel && availability === null ? (
-          <StatusMessage status={{ kind: "warning", message: "Model availability is unverified." }} />
-        ) : null}
         {unsupportedEffort ? (
           <StatusMessage status={{ kind: "error", message: "This model does not support the selected reasoning effort." }} />
         ) : null}

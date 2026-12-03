@@ -6,7 +6,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
-import { Client, utils, type CipherAlgorithm, type CompressionAlgorithm, type KexAlgorithm, type MacAlgorithm, type ServerHostKeyAlgorithm } from "ssh2";
+import ssh2, { type CipherAlgorithm, type CompressionAlgorithm, type KexAlgorithm, type MacAlgorithm, type ServerHostKeyAlgorithm } from "ssh2";
 import { getSshPassword, type SshServer } from "./ssh-server-store.js";
 
 type SshConfig = { host: string; hostKeyName: string; username: string; port: number; checkHostIp: boolean; addressFamily: "any" | "inet" | "inet6"; ipHostNames: string[]; hostKeyAlgorithms: ServerHostKeyAlgorithm[]; kexAlgorithms: KexAlgorithm[]; ciphers: CipherAlgorithm[]; macs: MacAlgorithm[]; compression: CompressionAlgorithm[]; requiredRsaSize: number; acceptedHostNames: string[]; revokedHostNames: string[]; knownHosts: string[]; revokedHostKeys: string[]; destinationId: string };
@@ -199,7 +199,7 @@ function parsePublicKeyBlob(algorithm: string, encoded: string): Buffer {
   const embeddedAlgorithmLength = blob.readUInt32BE(0);
   if (embeddedAlgorithmLength < 1 || embeddedAlgorithmLength > blob.length - 4
     || blob.subarray(4, 4 + embeddedAlgorithmLength).toString("ascii") !== algorithm) throw new Error("Malformed SSH public key.");
-  const parsed = utils.parseKey(`${algorithm} ${encoded}`);
+  const parsed = ssh2.utils.parseKey(`${algorithm} ${encoded}`);
   if (parsed instanceof Error || parsed.type !== algorithm || !parsed.getPublicSSH().equals(blob)) throw new Error("Malformed SSH public key.");
   return blob;
 }
@@ -344,7 +344,7 @@ export async function runPasswordSsh(server: SshServer, command: string, input: 
   const hostKeys = knownHostKeys(config);
   const password = getSshPassword(server, config.destinationId);
   return new Promise((resolve, reject) => {
-    const client = new Client();
+    const client = new ssh2.Client();
     let settled = false;
     let commandStarted = false;
     let timer: NodeJS.Timeout;
@@ -384,10 +384,10 @@ export async function runPasswordSsh(server: SshServer, command: string, input: 
           if (code === 0) finish(undefined, result);
           else {
             const detail = result.stderr.toLowerCase();
-            const markers = ["REMOTE_NODE_MISSING", "REMOTE_CODEX_MISSING", "REMOTE_TAR_MISSING", "REMOTE_FLOCK_MISSING", "REMOTE_CMP_MISSING", "SYNC_PARTIAL", "ROLLBACK_FAILED", "PLUGIN_INSTALL_UNVERIFIED", "PROFILE_CHANGED_DURING_SYNC", "PROFILE_LOCK_BUSY"];
+            const markers = ["REMOTE_NODE_MISSING", "REMOTE_CODEX_MISSING"];
             const marker = markers.find((value) => detail.includes(value.toLowerCase()));
             if (marker) finish(new Error(marker));
-            else if (detail.includes("another subagent config sync")) finish(new Error("REMOTE_SYNC_LOCKED"));
+            else if (detail.includes("remote_orchestration_failed:")) finish(new Error(result.stderr.match(/REMOTE_ORCHESTRATION_FAILED: [^\r\n]*/i)?.[0]));
             else finish(new Error("SSH_REMOTE_STATUS_UNCONFIRMED"));
           }
         });

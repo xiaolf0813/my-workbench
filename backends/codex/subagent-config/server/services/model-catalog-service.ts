@@ -7,21 +7,6 @@ const execFileAsync = promisify(execFile);
 const CODEX_COMMAND = process.env.CODEX_CLI_PATH?.trim() || "codex";
 const APP_SERVER_TIMEOUT_MS = 15_000;
 
-const FALLBACK_MODELS: ModelOption[] = [
-  {
-    slug: "gpt-6.1-sol",
-    displayName: "GPT-6.1-Sol",
-    supportedReasoningEfforts: ["low", "medium", "high", "xhigh", "max", "ultra"],
-    available: null,
-  },
-  {
-    slug: "gpt-6-luna",
-    displayName: "GPT-6-Luna",
-    supportedReasoningEfforts: ["low", "medium", "high", "xhigh", "max"],
-    available: null,
-  },
-];
-
 type JsonObject = Record<string, unknown>;
 
 function record(value: unknown): JsonObject | null {
@@ -128,6 +113,7 @@ async function loadModelsFromAppServer(): Promise<unknown[]> {
     }
 
     child.stderr.setEncoding("utf8");
+    child.stdin.on("error", (error) => finish(error));
     child.stderr.on("data", (chunk: string) => {
       stderr = `${stderr}${chunk}`.slice(-8_192);
     });
@@ -207,12 +193,8 @@ export async function listModels(): Promise<ModelCatalog> {
   } catch {
     try {
       return modelCatalogFromRows(await loadModelsFromDebugCommand());
-    } catch {
-      return {
-        models: FALLBACK_MODELS,
-        supportedReasoningEfforts: SUPPORTED_MODEL_REASONING_EFFORTS,
-        allowCustomSlug: false,
-      };
+    } catch (error) {
+      throw new Error("Could not load the current Codex model list. Check the local Codex CLI and refresh.", { cause: error });
     }
   }
 }

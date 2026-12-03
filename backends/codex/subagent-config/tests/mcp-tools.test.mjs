@@ -8,9 +8,11 @@ import { parse } from "smol-toml";
 import { PathResolver } from "../dist/infrastructure/path-resolver.js";
 import { getAgentConfigurations } from "../dist/services/agent-config-service.js";
 import { updateAgentModel } from "../dist/services/agent-write-service.js";
-import { listModels } from "../dist/services/model-catalog-service.js";
+import { modelCatalogFromRows } from "../dist/services/model-catalog-service.js";
 import { getAgentConfigurationsTool } from "../dist/tools/get-agent-configurations.js";
 import { updateAgentModelTool } from "../dist/tools/update-agent-model.js";
+
+const catalog = modelCatalogFromRows([{ model: "gpt-6-luna", supportedReasoningEfforts: ["high"] }]);
 
 async function withSandbox(action) {
   const sandbox = await fs.mkdtemp(path.join(path.resolve("tests"), "tools-sandbox-"));
@@ -32,7 +34,7 @@ test("rejects arbitrary update paths and edits only the scanned agent id", async
     await fs.writeFile(filePath, source, "utf8");
     const revision = revisionForFile(filePath, source);
     const resolver = new PathResolver(home, project);
-    const models = await listModels();
+    const models = catalog;
     await assert.rejects(
       updateAgentModel(resolver, models, {
         agentId: "personal:planner",
@@ -118,7 +120,7 @@ test("a save after switching projects targets the original scanned file with its
         fileRevision: agent.fileRevision,
         model: "gpt-6-luna",
         modelReasoningEffort: "high",
-      });
+      }, async () => catalog);
       assert.equal(result.saved, true);
       assert.equal(await fs.readFile(secondFile, "utf8"), source);
       const saved = parse(await fs.readFile(filePath, "utf8"));
