@@ -44,8 +44,7 @@ order, and how to accept each step. Use the matching platform guide when availab
   fresh; `assert-screen <screen>` exits nonzero off-screen and zero on-screen;
   `dump` prints the text tree (identity + bounds per node); `coverage
   <screen>...` lists each named screen as covered or names its missing
-  registry entries and exits nonzero when any are missing — the mechanical
-  hook for plan-time coverage checks.
+  registry entries and exits nonzero when any are missing.
 
 ## Iron rules
 

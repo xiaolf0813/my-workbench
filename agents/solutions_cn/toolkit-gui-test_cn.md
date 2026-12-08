@@ -33,7 +33,7 @@
       locate: { id: "order_row/{biz_id}" }   # Compose testTag 中的运行时参数
   ```
 
-- **`gui` CLI**——薄脚本，文本进出：`locate <screen> <alias> [--scope k=v]` 现算并打印 bounds + 中心；`assert-screen <screen>` 离屏非零、在屏为零退出；`dump` 打印文本树（每节点身份 + bounds）；`coverage <screen>...` 逐屏列出已覆盖或点名缺失的登记表条目，任一缺失即非零退出——规划期覆盖检查的机械钩子。
+- **`gui` CLI**——薄脚本，文本进出：`locate <screen> <alias> [--scope k=v]` 现算并打印 bounds + 中心；`assert-screen <screen>` 离屏非零、在屏为零退出；`dump` 打印文本树（每节点身份 + bounds）；`coverage <screen>...` 逐屏列出已覆盖或点名缺失的登记表条目，任一缺失即非零退出。
 
 ## 铁律
 
