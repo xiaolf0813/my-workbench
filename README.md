@@ -12,12 +12,14 @@ npx my-workbench
 
 `my-workbench` installs a curated multi-agent configuration:
 
-- **`~/.config/opencode/`** — user-level OpenCode core config and native `agents/` subagents: eleven agents — `orchestrator`, `explorer`, `librarian`, `oracle`, `designer`, `developer`, `observer`, `spotter`, `driver`, `improver`, `intake`.
+- **`~/.config/opencode/`** — user-level OpenCode core config and native `agents/` subagents: nine agents — `orchestrator`, `explorer`, `librarian`, `oracle`, `designer`, `developer`, `visual`, `driver`, `intake`.
 - **`~/.claude/`** — the same specialists as native Claude Code subagents (`~/.claude/agents/*.md`) plus `~/.claude/settings.json`.
 - **`~/.zcode/`** — opt-in ZCode support (`--zcode`): user-level global instructions plus the specialist subagents as ZCode user agents (`~/.zcode/agents/*.md`).
-- **`~/.codex/`** — opt-in local ChatGPT / Codex support (`--chatgpt` or `--codex`): a short global entrypoint, the orchestration policy, ten native TOML custom agents, solution guides, and the bundled **Subagent Config** plugin with a desktop sidebar entry; honors `CODEX_HOME`.
+- **`~/.codex/`** — opt-in local ChatGPT / Codex support (`--chatgpt` or `--codex`): a short global entrypoint, the orchestration policy, eight native TOML custom agents, solution guides, and the bundled **Subagent Config** plugin with a desktop sidebar entry; honors `CODEX_HOME`.
 
 The orchestrator prompt also carries a persistent task queue: the `intake` specialist — invoked only when you explicitly ask, by name or @-mention — turns your raw input into confirmed task files under the project's `.oxbench/` directory, and the orchestrator presents that queue whenever it finishes work, sits idle, or is woken. Pick a task, or it auto-starts the first one after two minutes where the platform has a timer (ZCode); every task runs in an independent new session and is marked done only after the orchestrator accepts the result.
+
+`visual` analyzes existing media read-only by default. Only an explicit live capture request permits capture commands. Both modes share the same host permissions. A new role inherits a pinned model from `observer` first, then `spotter`. A forced upgrade keeps existing `visual` settings and archives recognized legacy roles in `my-workbench-agent-backups/`.
 
 ## OpenCode target
 
@@ -67,7 +69,7 @@ Every install is user-level and applies to every session, whatever directory you
 `npx my-workbench --chatgpt` (alias: `--codex`) installs native local custom agents into **CODEX_HOME**, defaulting to `~/.codex/`. This targets the current ChatGPT desktop app's local Codex runtime and Codex CLI; hosted chats and custom GPTs do not read these local files.
 
 - active global AGENTS file — deployment maintains one marked loader block in `AGENTS.override.md` when that file contains user instructions, otherwise in `AGENTS.md`; all surrounding user content is preserved. The block loads `my-workbench-orchestrator.md`, keeping the full policy outside the automatic AGENTS.md size budget.
-- `agents/*.toml` — ten specialists with native `name`, `description`, and `developer_instructions`, assembled from shared prompts and the Codex roster. The source pins no model.
+- `agents/*.toml` — eight specialists with native `name`, `description`, and `developer_instructions`, assembled from shared prompts and the Codex roster. The source pins no model.
 - `my-workbench-plugin-marketplace/` — an offline local marketplace containing **Subagent Config**, a desktop sidebar page for choosing each agent's model. Deployment registers the marketplace and plugin through `codex plugin`.
 - `my-workbench-solutions/` — the platform guides, refreshed on every install.
 
@@ -109,7 +111,7 @@ In this source repository, `assemble` generates local `.claude/agents/` and `.op
 
 ## Attribution
 
-Agent prompts are adapted from [oh-my-opencode-slim](https://github.com/alvinunreal/oh-my-opencode-slim) (MIT License, © 2025) — except `improver` and `intake`, which are written in-house. The notice sits at the top of every adapted file under `agents/prompts/` — provenance is kept with the source — and assembly drops it from the prompts it generates, so no agent is given a licence statement. `agents/prompts_cn/` and `agents/disciplines_cn.md` exist for reference only and are never packaged.
+Agent prompts are adapted from [oh-my-opencode-slim](https://github.com/alvinunreal/oh-my-opencode-slim) (MIT License, © 2025) — except `intake` and `driver`, which are written in-house. The notice sits at the top of every adapted file under `agents/prompts/` — provenance is kept with the source — and assembly drops it from the prompts it generates, so no agent is given a licence statement. `agents/prompts_cn/` and `agents/disciplines_cn.md` exist for reference only and are never packaged.
 
 ## License
 

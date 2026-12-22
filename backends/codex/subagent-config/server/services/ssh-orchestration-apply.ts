@@ -12,6 +12,7 @@ export function applyRemoteOrchestration(
   allowedPaths: readonly string[],
   beginMarker: string,
   endMarker: string,
+  retiredRoles: Record<string, string[]>,
 ) {
   process.umask(0o077);
   const { files, loader } = JSON.parse(fs.readFileSync(0, "utf8")) as {
@@ -86,6 +87,7 @@ export function applyRemoteOrchestration(
   }
 
   const recoveryFiles: string[] = [];
+  const archived: { file: string; backup: string }[] = [];
   ensureDirectory(root);
   lock(path.join(root, ".my-workbench-sync.lock"));
   try {
@@ -136,7 +138,29 @@ export function applyRemoteOrchestration(
       change.staged = false;
       change.written = true;
     }
+
+    for (const [name, markers] of Object.entries(retiredRoles)) {
+      const file = path.join(root, "agents", name + ".toml");
+      if (!fs.lstatSync(file, { throwIfNoEntry: false })?.isFile()) continue;
+      lock(file + ".subagent-config-lock");
+      const source = snapshot(file)?.data.toString("utf8") ?? "";
+      if (/^name\s*=\s*["']([^"']+)["']/m.exec(source)?.[1] !== name ||
+          !source.includes("## Disciplines") || !markers.some(marker => source.includes(marker))) continue;
+      const backups = path.join(root, "my-workbench-agent-backups");
+      ensureDirectory(backups);
+      const backup = path.join(backups, name + "-" + syncId + ".toml");
+      fs.renameSync(file, backup);
+      archived.push({ file, backup });
+    }
   } catch (error) {
+    for (const { file, backup } of archived.reverse()) {
+      try {
+        if (stat(file)) throw new Error("Retired role changed during rollback.");
+        fs.renameSync(backup, file);
+      } catch {
+        recoveryFiles.push(backup);
+      }
+    }
     for (const change of [...changes].reverse()) {
       if (!change.written) continue;
       try {

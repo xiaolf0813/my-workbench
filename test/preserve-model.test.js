@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -48,6 +48,72 @@ function projectFixture(t) {
   return { project, home, run, homeFile }
 }
 
+test('visual uses the first explicit legacy model and keeps custom roles intact', t => {
+  const { run, homeFile } = projectFixture(t)
+  for (const [target, dir] of [['claude', '.claude'], ['opencode', '.config/opencode'], ['zcode', '.zcode']]) {
+    const agents = homeFile(dir, 'agents')
+    mkdirSync(agents, { recursive: true })
+    const observer = target === 'zcode' ? 'Custom observer' :
+      '---\nmodel: ' + (target === 'claude' ? 'inherit' : 'vision') + '\n---\nYou are Observer - a visual analysis specialist.\n## Disciplines'
+    const spotter = '---\nmodel: live\nthoughtLevel: max\n---\nYou are Spotter - a screen capture and visual analysis specialist.\n## Disciplines'
+    writeFileSync(join(agents, 'observer.md'), observer)
+    writeFileSync(join(agents, 'spotter.md'), spotter)
+    const result = run(['--' + target, '--force'])
+    assert.equal(result.status, 0, result.stderr)
+    const visual = readFileSync(join(agents, 'visual.md'), 'utf8')
+    assert.match(visual, target === 'opencode' ? /^model: vision$/m : /^model: live$/m)
+    if (target === 'zcode') {
+      assert.match(visual, /^thoughtLevel: max$/m)
+      assert.equal(readFileSync(join(agents, 'observer.md'), 'utf8'), observer)
+    } else assert.ok(!existsSync(join(agents, 'observer.md')))
+    assert.ok(!existsSync(join(agents, 'spotter.md')))
+    const backups = homeFile(dir, 'my-workbench-agent-backups')
+    const backup = readdirSync(backups).find(file => file.startsWith('spotter-'))
+    assert.equal(readFileSync(join(backups, backup), 'utf8'), spotter)
+  }
+})
+
+test('visual migration refuses to archive roles through a redirected directory', t => {
+  const { run, homeFile } = projectFixture(t)
+  mkdirSync(homeFile('.claude', 'agents'), { recursive: true })
+  const old = homeFile('.claude', 'agents', 'observer.md')
+  const original = 'You are Observer - a visual analysis specialist.\n## Disciplines'
+  writeFileSync(old, original)
+  const outside = homeFile('outside')
+  mkdirSync(outside)
+  symlinkSync(outside, homeFile('.claude', 'my-workbench-agent-backups'), process.platform === 'win32' ? 'junction' : 'dir')
+  const result = run(['--claude', '--force'])
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /regular backup directory/)
+  assert.equal(readFileSync(old, 'utf8'), original)
+  assert.deepEqual(readdirSync(outside), [])
+})
+
+test('forced Markdown installs archive the old improver without replacing oracle settings', t => {
+  const { run, homeFile } = projectFixture(t)
+  for (const [target, dir] of [['claude', '.claude'], ['opencode', '.config/opencode'], ['zcode', '.zcode']]) {
+    const args = ['--' + target]
+    const first = run(args)
+    assert.equal(first.status, 0, first.stderr)
+    const old = homeFile(dir, 'agents/improver.md')
+    const oracle = homeFile(dir, 'agents/oracle.md')
+    const reviewer = readFileSync(oracle, 'utf8')
+    const original = '---\nmodel: retired\n---\nYou are @improver (AgentImprover)\n## Disciplines\n'
+    writeFileSync(old, original)
+    assert.equal(run(args).status, 0)
+    assert.equal(readFileSync(old, 'utf8'), original)
+    const forced = run([...args, '--force'])
+    assert.equal(forced.status, 0, forced.stderr)
+    assert.equal(existsSync(old), false)
+    const backups = homeFile(dir, 'my-workbench-agent-backups')
+    assert.equal(readFileSync(join(backups, readdirSync(backups)[0]), 'utf8'), original)
+    assert.equal(readFileSync(oracle, 'utf8'), reviewer)
+    writeFileSync(old, 'Custom role')
+    assert.equal(run([...args, '--force']).status, 0)
+    assert.equal(readFileSync(old, 'utf8'), 'Custom role')
+  }
+})
+
 test('a --force reinstall preserves the agents frontmatter and reconciles the JSON stubs\' own keys', t => {
   const { run, homeFile } = projectFixture(t)
   const first = run([])
@@ -66,7 +132,7 @@ test('a --force reinstall preserves the agents frontmatter and reconciles the JS
   // - opencode.jsonc, a seed stub whose only owned key is `$schema`: user
   //   comments and model keys with the $schema key DELETED — the stub
   //   re-inserts it whole;
-  // - the opencode observer agent, whose render carries no `model:`, gaining
+  // - the opencode visual agent, whose render carries no `model:`, gaining
   //   one — plus a stray V1 `variant:` line that must NOT come back: V2 joins
   //   the variant into the model reference (`provider/model#variant`), so the
   //   `model:` line is the whole pin.
@@ -91,9 +157,9 @@ test('a --force reinstall preserves the agents frontmatter and reconciles the JS
 `)
   writeFileSync(homeFile('.config', 'opencode', 'opencode.jsonc'),
     '{\n  // tuned by hand\n  "model": [\n    "custom/pinned-oc" // main pin\n  ],\n  "small_model": "custom/small-pin"\n}\n')
-  const observer = homeFile('.config', 'opencode', 'agents', 'observer.md')
-  writeFileSync(observer, readFileSync(observer, 'utf8')
-    .replace('mode: subagent', 'mode: subagent\nmodel: custom/observer-pin$high\nvariant: max'))
+  const visual = homeFile('.config', 'opencode', 'agents', 'visual.md')
+  writeFileSync(visual, readFileSync(visual, 'utf8')
+    .replace('mode: subagent', 'mode: subagent\nmodel: custom/visual-pin$high\nvariant: max'))
 
   const forced = run(['--force'])
   assert.equal(forced.status, 0, forced.stderr + forced.stdout)
@@ -135,28 +201,28 @@ test('a --force reinstall preserves the agents frontmatter and reconciles the JS
     readFileSync(homeFile('.config', 'opencode', 'opencode.jsonc'), 'utf8'),
     '{\n  // tuned by hand\n  "model": [\n    "custom/pinned-oc" // main pin\n  ],\n  "small_model": "custom/small-pin",\n  "$schema": "https://opencode.ai/config.json"\n}\n',
   )
-  // The observer's saved `model:` line was inserted (as the block's last line);
+  // The visual's saved `model:` line was inserted (as the block's last line);
   // the V1 `variant:` line was not preserved — the render is V2 frontmatter and
   // opencode carries the variant inside the model reference.
-  const afterObserver = readFileSync(observer, 'utf8')
-  assert.match(afterObserver, /effect: deny\nmodel: custom\/observer-pin\$high\n---/)
-  assert.doesNotMatch(afterObserver, /^variant:/m)
-  assert.match(afterObserver, /Visual analysis specialist/, 'the rest of the file is the fresh render')
+  const afterVisual = readFileSync(visual, 'utf8')
+  assert.match(afterVisual, /effect: allow\nmodel: custom\/visual-pin\$high\n---/)
+  assert.doesNotMatch(afterVisual, /^variant:/m)
+  assert.match(afterVisual, /Visual analysis specialist/, 'the rest of the file is the fresh render')
 })
 
 test('an added model: line survives --force even when the render carries none (insertion)', t => {
   const { run, homeFile } = projectFixture(t)
   assert.equal(run([]).status, 0)
-  const observer = homeFile('.config', 'opencode', 'agents', 'observer.md')
-  const installed = readFileSync(observer, 'utf8')
-  assert.doesNotMatch(installed, /^model:/m, 'the opencode observer render carries no model line')
+  const visual = homeFile('.config', 'opencode', 'agents', 'visual.md')
+  const installed = readFileSync(visual, 'utf8')
+  assert.doesNotMatch(installed, /^model:/m, 'the opencode visual render carries no model line')
 
   // The user adds a pin the render lacks: the saved line must be inserted as the LAST
   // line of the frontmatter block, immediately before the closing fence.
-  writeFileSync(observer, installed.replace('mode: subagent', 'mode: subagent\nmodel: custom/observer-pin$high'))
+  writeFileSync(visual, installed.replace('mode: subagent', 'mode: subagent\nmodel: custom/visual-pin$high'))
   assert.equal(run(['--force']).status, 0)
-  const after = readFileSync(observer, 'utf8')
-  assert.match(after, /effect: deny\nmodel: custom\/observer-pin\$high\n---/)
+  const after = readFileSync(visual, 'utf8')
+  assert.match(after, /effect: allow\nmodel: custom\/visual-pin\$high\n---/)
   assert.match(after, /Visual analysis specialist/, 'the rest of the file is the fresh render')
 
   // The zcode backend's second key rides the same rule at its user-level

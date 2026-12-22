@@ -51,7 +51,7 @@ test("SSH applies the actual CLI deployment and merges the remote loader", async
       },
     });
     assert.equal(installed.status, 0, installed.stderr);
-    const developer = 'model = "model-from-catalog"\n' + await read(local, "agents/developer.toml");
+    const developer = 'model = "catalog/observer"\n' + await read(local, "agents/developer.toml");
     await write(local, "agents/developer.toml", developer);
     await write(local, "agents/private.toml", "Private agent");
     await write(local, "config.toml", "Local provider settings");
@@ -61,10 +61,30 @@ test("SSH applies the actual CLI deployment and merges the remote loader", async
     await write(remote, "AGENTS.md", "Original instructions\r\n" + loader("/obsolete") + "\r\nUser footer");
     await write(remote, "AGENTS.override.md", "自定义指令\r\n");
     await write(remote, "agents/private.toml", "Remote private agent");
+    const legacy = 'name = "improver"\nmodel = "old-model"\ndeveloper_instructions = "You are @improver (AgentImprover)\\n## Disciplines"';
+    await write(remote, "agents/improver.toml", legacy);
+    const observer = 'name = "observer"\ndeveloper_instructions = "You are Observer - a visual analysis specialist.\\n## Disciplines"';
+    const spotter = 'name = "spotter"\ndeveloper_instructions = "You are Spotter - a screen capture and visual analysis specialist.\\n## Disciplines"';
+    await write(remote, "agents/observer.toml", observer);
+    await write(remote, "agents/spotter.toml", spotter);
     await write(remote, "config.toml", "Remote provider settings");
     await write(remote, "my-workbench-plugin-marketplace/plugins/subagent-config/plugin.json", "Remote plugin");
     await write(remote, "my-workbench-config.json", "Remote legacy profiles");
 
+    for (const [name, stale] of [
+      ["my-workbench-orchestrator.md", "### improver — failure retrospective"],
+      ["my-workbench-orchestrator.md", "| observer | Existing images | Live screens |"],
+      ["agents/driver.toml", "Give capture requests to spotter"],
+      ["agents/developer.toml", 'developer_instructions = "Only spotter may capture screens."'],
+      ["agents/visual.toml", "Private role"],
+      ["agents/oracle.toml", 'name = "oracle"\ndeveloper_instructions = "Review code"'],
+    ]) {
+      const current = await read(local, name);
+      await write(local, name, stale);
+      assert.throws(() => readOrchestration(local), /--codex --force/);
+      assert.equal(await read(remote, "agents/improver.toml"), legacy);
+      await write(local, name, current);
+    }
     const deployment = readOrchestration(local);
     assert.deepEqual(Object.keys(deployment.files).sort(), [
       ...agents, ...solutions.map((name) => "my-workbench-solutions/" + name),
@@ -74,6 +94,14 @@ test("SSH applies the actual CLI deployment and merges the remote loader", async
     const remotePath = remote.split(path.sep).join("/");
     const { script, payload } = orchestrationCommand(remotePath, deployment);
     const apply = () => spawnSync(process.execPath, ["--input-type=commonjs", "-e", script], { input: payload, encoding: "utf8" });
+    // A conflict on the last archive must roll back prior archives and the new role.
+    const held = path.join(remote, "agents/spotter.toml.subagent-config-lock");
+    await fs.mkdir(held);
+    assert.match(apply().stderr, /REMOTE_SYNC_LOCKED/);
+    assert.equal(await read(remote, "agents/improver.toml"), legacy);
+    assert.equal(await read(remote, "agents/observer.toml"), observer);
+    await assert.rejects(fs.access(path.join(remote, "agents/visual.toml")), { code: "ENOENT" });
+    await fs.rmdir(held);
     for (let repeat = 0; repeat < 2; repeat += 1) {
       const result = apply();
       assert.equal(result.status, 0, result.stderr);
@@ -84,7 +112,24 @@ test("SSH applies the actual CLI deployment and merges the remote loader", async
       assert.deepEqual(await fs.readFile(path.join(remote, name)), await fs.readFile(path.join(local, name)));
     }
     const policy = await read(remote, "my-workbench-orchestrator.md");
-    assert.match(policy, /Use the custom agent's TOML model settings/);
+    assert.match(policy, /custom agent's TOML model settings/);
+    assert.match(policy, /oracle retrospective/);
+    assert.doesNotMatch(policy, /\b(improver|observer|spotter)\b/);
+    assert.ok(agents.includes("agents/visual.toml"));
+    const backups = await fs.readdir(path.join(remote, "my-workbench-agent-backups"));
+    assert.equal(backups.length, 3);
+    for (const [name, old] of Object.entries({ improver: legacy, observer, spotter })) {
+      const file = "agents/" + name + ".toml";
+      assert.ok(!agents.includes(file));
+      await assert.rejects(fs.access(path.join(remote, file)), { code: "ENOENT" });
+      const backup = backups.find(entry => entry.startsWith(name + "-"));
+      assert.equal(await read(remote, "my-workbench-agent-backups/" + backup), old);
+      await write(remote, file, "Private agent");
+    }
+    assert.equal(apply().status, 0);
+    assert.equal(await read(remote, "agents/improver.toml"), "Private agent");
+    assert.equal(await read(remote, "agents/observer.toml"), "Private agent");
+    assert.equal(await read(remote, "agents/spotter.toml"), "Private agent");
     assert.match(policy, /my-workbench-solutions/);
     assert.doesNotMatch(policy, /my-workbench-config\.json/);
     assert.equal(await read(remote, "agents/developer.toml"), developer);

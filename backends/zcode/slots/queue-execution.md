@@ -1,1 +1,1 @@
-On ZCode, run the task in a fresh Agent-tool dispatch: a general-purpose or role-fitting specialist whose brief carries the task description and the project root, works the task end-to-end, returns a result report, and never touches any `.oxbench/` file.
+Use a new `Agent` call with the selected role.

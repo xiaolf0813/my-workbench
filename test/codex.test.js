@@ -61,7 +61,10 @@ test('ChatGPT alias deploys native agents into CODEX_HOME without changing confi
   f.run('--chatgpt');
   assert.equal(readFileSync(join(f.config, 'config.toml'), 'utf8'), config);
   const files = readdirSync(join(f.config, 'agents'));
-  assert.equal(files.length, 10);
+  const { agents } = JSON.parse(readFileSync(join(repo, 'backends/codex/roster.json'), 'utf8'));
+  const expected = Object.keys(agents).filter(name => agents[name].frontmatter !== null);
+  assert.deepEqual(files.sort(), expected.map(name => name + '.toml').sort());
+  assert.ok(!files.includes('improver.toml'));
   for (const file of files) {
     assert.ok(file.endsWith('.toml'));
     const fields = new Map(rootStatements(readFileSync(join(f.config, 'agents', file), 'utf8')).map(({ key, raw }) => [key, raw]));
@@ -156,7 +159,7 @@ test('Codex plugin install failure rolls back files, config, cache, and the CODE
 test('Codex reruns skip owned files, refresh guides, and preserve model knobs on force', t => {
   const f = fixture(t);
   f.run('--codex');
-  const agent = join(f.config, 'agents/observer.toml');
+  const agent = join(f.config, 'agents/visual.toml');
   const guide = join(f.config, 'my-workbench-solutions/toolkit-gui-test.md');
   const previous = 'model = "custom/model" # user pin\nmodel_reasoning_effort = \'high\'\nmodel_verbosity = "low"\nname = "old"\ndeveloper_instructions = "old"\n';
   writeFileSync(agent, previous);
@@ -172,11 +175,38 @@ test('Codex reruns skip owned files, refresh guides, and preserve model knobs on
   const repaired = readFileSync(agent, 'utf8');
   assert.match(repaired, /^model = "custom\/model" # user pin/m);
   assert.match(repaired, /^model_reasoning_effort = 'high'/m);
-  assert.match(repaired, /^features.shell_tool = false$/m);
-  assert.match(repaired, /^name = "observer"$/m);
+  assert.doesNotMatch(repaired, /^features\.shell_tool = false$/m);
+  assert.match(repaired, /^name = "visual"$/m);
   f.run('--codex', '--force');
   assert.equal(readFileSync(agent, 'utf8'), repaired, 'force is idempotent');
   assert.equal(readFileSync(join(f.config, 'AGENTS.md'), 'utf8'), entry, 'managed block is idempotent and preserves user text');
+});
+
+test('Codex merges visual roles without mixing pins or inheriting old permissions', t => {
+  const f = fixture(t);
+  const dir = join(f.config, 'agents');
+  mkdirSync(dir, { recursive: true });
+  const observer = 'name = "observer"\nmodel = "vision"\nfeatures.shell_tool = false\ndeveloper_instructions = "You are Observer - a visual analysis specialist.\\n## Disciplines"';
+  const spotter = 'name = "spotter"\nmodel = "live"\nmodel_reasoning_effort = "high"\ndeveloper_instructions = "You are Spotter - a screen capture and visual analysis specialist.\\n## Disciplines"';
+  writeFileSync(join(dir, 'observer.toml'), observer);
+  writeFileSync(join(dir, 'spotter.toml'), spotter);
+  f.run('--codex', '--force', '--dry-run');
+  assert.ok(!existsSync(join(dir, 'visual.toml')));
+  f.run('--codex');
+  const visual = join(dir, 'visual.toml');
+  const fresh = readFileSync(visual, 'utf8');
+  assert.match(fresh, /^model = "vision"$/m);
+  assert.doesNotMatch(fresh, /features\.shell_tool|model_reasoning_effort/);
+  assert.equal(readFileSync(join(dir, 'observer.toml'), 'utf8'), observer);
+  writeFileSync(visual, fresh.replace('model = "vision"', 'model = "chosen"'));
+  f.run('--codex', '--force');
+  assert.match(readFileSync(visual, 'utf8'), /^model = "chosen"$/m);
+  const backups = join(f.config, 'my-workbench-agent-backups');
+  for (const [name, source] of Object.entries({observer, spotter})) {
+    assert.ok(!existsSync(join(dir, name + '.toml')));
+    const old = readdirSync(backups).find(file => file.startsWith(name + '-'));
+    assert.equal(readFileSync(join(backups, old), 'utf8'), source);
+  }
 });
 
 test('Codex retires an installed legacy fixer after a successful deployment', t => {
@@ -207,6 +237,30 @@ test('Codex skips repeat plugin registration when the installed runtime matches'
   const calls = readFileSync(f.codexLog, 'utf8').trim().split('\n').map(JSON.parse);
   assert.deepEqual(calls.at(-1), ['plugin', 'list', '--json']);
   assert.equal(calls.filter((call) => call[0] === 'plugin' && call[1] === 'add').length, 1);
+});
+
+test('Codex retires only the bundled improver on successful force installs', t => {
+  const f = fixture(t);
+  f.run('--codex');
+  const old = join(f.config, 'agents/improver.toml');
+  const oracle = join(f.config, 'agents/oracle.toml');
+  const original = 'name = "improver"\nmodel = "old"\ndeveloper_instructions = "You are @improver (AgentImprover)\\n## Disciplines"\n';
+  writeFileSync(old, original);
+  writeFileSync(oracle, 'model = "reviewer"\n' + readFileSync(oracle, 'utf8'));
+  f.run('--codex', '--force', '--dry-run');
+  assert.equal(readFileSync(old, 'utf8'), original);
+  f.env.MY_WORKBENCH_FAIL_PLUGIN_INSTALL = '1';
+  assert.notEqual(f.runRaw('--codex', '--force').status, 0);
+  delete f.env.MY_WORKBENCH_FAIL_PLUGIN_INSTALL;
+  assert.equal(readFileSync(old, 'utf8'), original);
+  f.run('--codex', '--force');
+  assert.equal(existsSync(old), false);
+  const backups = join(f.config, 'my-workbench-agent-backups');
+  assert.equal(readFileSync(join(backups, readdirSync(backups)[0]), 'utf8'), original);
+  assert.match(readFileSync(oracle, 'utf8'), /^model = "reviewer"$/m);
+  writeFileSync(old, 'name = "improver"\ndeveloper_instructions = "Custom role"');
+  f.run('--codex', '--force');
+  assert.match(readFileSync(old, 'utf8'), /Custom role/);
 });
 
 test('Codex maintains the loader block in AGENTS.override.md when it is active', t => {

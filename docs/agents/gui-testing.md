@@ -5,7 +5,7 @@ Agent GUI testing is slow when locating a control means looking at pixels. The f
 ## Division of labor
 
 - **driver** — operates the surface: resolves aliases against the live text tree, acts, asserts, reports pass/fail. Text in, text out; one whole scenario per dispatch.
-- **spotter** — captures pixels and judges appearance only; never locates controls.
+- **visual** analyzes existing media or captures the requested live state. It never operates controls.
 - **developer** — owns identity tags in the app source, the registry generator, and repairs for broken locators reported by driver.
 
 ## The three layers
@@ -54,7 +54,7 @@ Prefer semantic actions (UIA Invoke, DOM click, a11y actions) over coordinate ta
 
 ## Brief contract (driver)
 
-Surface facts (URL / window / device / adb serial) + the scenario as ordered steps with expected states + project paths (recipe `gui-test/README.md`, registry). One scenario per dispatch. Driver's misses route back to developer (identity tags, generator); recurring driver failures route to improver.
+Surface facts (URL / window / device / adb serial) + the scenario as ordered steps with expected states + project paths (recipe `gui-test/README.md`, registry). One scenario per dispatch. Driver's misses route back to developer (identity tags, generator); recurring driver failures trigger an oracle retrospective.
 
 ## Bootstrap: what developer builds
 

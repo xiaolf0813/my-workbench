@@ -14,12 +14,14 @@ npx my-workbench
 
 `my-workbench` 安装一套精心整理的多智能体配置：
 
-- **`~/.config/opencode/`** — 用户级 OpenCode 核心配置与原生 `agents/` 子智能体：十一个智能体 — `orchestrator`、`explorer`、`librarian`、`oracle`、`designer`、`developer`、`observer`、`spotter`、`driver`、`improver`、`intake`。
+- **`~/.config/opencode/`** — 用户级 OpenCode 核心配置与原生 `agents/` 子智能体：九个智能体 — `orchestrator`、`explorer`、`librarian`、`oracle`、`designer`、`developer`、`visual`、`driver`、`intake`。
 - **`~/.claude/`** — 同一批专家智能体的 Claude Code 原生子智能体形态（`~/.claude/agents/*.md`），外加 `~/.claude/settings.json`。
 - **`~/.zcode/`** — 可选的 ZCode 支持（`--zcode`）：用户级全局指令，外加各专家子智能体作为 ZCode 用户级 agents（`~/.zcode/agents/*.md`）。
-- **`~/.codex/`** — 可选的本地 ChatGPT / Codex 支持（`--chatgpt` 或 `--codex`）：全局短入口、编排策略、十个原生 TOML 子智能体、方案指南及带桌面侧栏入口的 **Subagent Config** 插件；支持 `CODEX_HOME`。
+- **`~/.codex/`** — 可选的本地 ChatGPT / Codex 支持（`--chatgpt` 或 `--codex`）：全局短入口、编排策略、八个原生 TOML 子智能体、方案指南及带桌面侧栏入口的 **Subagent Config** 插件；支持 `CODEX_HOME`。
 
 orchestrator 提示词还内置一条持久任务队列：`intake` 专家 —— 仅当你明确点名或 @-提及时才被调用 —— 把你的原始输入整理为确认后的任务文件，存入项目的 `.oxbench/` 目录；orchestrator 在完成工作、空闲或被唤醒时展示该队列。你选一条任务执行，或（在带定时器的平台上，即 ZCode）两分钟后自动开始第一条；每条任务都在独立的新会话中执行，且只有 orchestrator 验收通过后才标记为已完成。
+
+`visual` 默认只读分析已有媒体，只有明确要求现场采集时才可执行采集命令。两种模式共用宿主权限。新建时优先沿用 `observer` 的指定模型，其次是 `spotter`。强制升级保留已有 `visual` 模型设置，将识别出的旧角色归档到 `my-workbench-agent-backups/`。
 
 ## OpenCode 目标
 
@@ -69,7 +71,7 @@ npx my-workbench --upgrade   # compare deployed versions with the npm latest
 `npx my-workbench --chatgpt`（别名 `--codex`）把原生本地子智能体安装到 **CODEX_HOME**，默认 `~/.codex/`。适用于当前 ChatGPT 桌面程序的本地 Codex 运行时及 Codex CLI；云端聊天和自定义 GPT 不读取这些本地文件。
 
 - 当前生效的全局 AGENTS 文件：`AGENTS.override.md` 含有用户指令时在其中维护一个带标记的加载块，否则维护在 `AGENTS.md`；块外用户内容原样保留。该加载块指向 `my-workbench-orchestrator.md`，避免完整策略挤占 AGENTS.md 自动发现的大小预算。
-- `agents/*.toml`：十个原生专家子智能体，使用 `name`、`description`、`developer_instructions`，由共享提示词和 Codex 专属 roster 组装。源码不固定模型。
+- `agents/*.toml`：八个原生专家子智能体，使用 `name`、`description`、`developer_instructions`，由共享提示词和 Codex 专属 roster 组装。源码不固定模型。
 - `my-workbench-plugin-marketplace/`：包含 **Subagent Config** 的离线本地 marketplace，提供桌面侧栏配置页，可为每个子智能体选择模型。部署通过 `codex plugin` 注册插件。
 - `my-workbench-solutions/`：每次安装刷新的平台指南。
 
@@ -111,7 +113,7 @@ backends/             # 后端 roster、原生文件及 {{slot:...}} 提示词�
 
 ## 署名
 
-智能体提示词改编自 [oh-my-opencode-slim](https://github.com/alvinunreal/oh-my-opencode-slim)（MIT 许可证，© 2025），`improver` 与 `intake` 除外 —— 它们由本项目原创。该声明位于 `agents/prompts/` 下每个改编文件的开头 —— 出处与源码放在一起 —— 组装时会被剥离，因此交付给 agent 的提示词里不含许可证声明。`agents/prompts_cn/` 与 `agents/disciplines_cn.md` 仅供参考，永不打包。
+智能体提示词改编自 [oh-my-opencode-slim](https://github.com/alvinunreal/oh-my-opencode-slim)（MIT 许可证，© 2025），`intake` 与 `driver` 除外 —— 它们由本项目原创。该声明位于 `agents/prompts/` 下每个改编文件的开头 —— 出处与源码放在一起 —— 组装时会被剥离，因此交付给 agent 的提示词里不含许可证声明。`agents/prompts_cn/` 与 `agents/disciplines_cn.md` 仅供参考，永不打包。
 
 ## 许可证
 

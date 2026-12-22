@@ -1,1 +1,1 @@
-Claude Code's plan mode is native: `EnterPlanMode` switches in, `ExitPlanMode` submits the plan for user approval.
+Use `EnterPlanMode` and `ExitPlanMode` for required approval when available, otherwise ask in chat.

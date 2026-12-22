@@ -6,10 +6,12 @@
 
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { preserveCodexSettings, renderCodexAgent } from "./codex-agent.js";
+import { preserveCodexSettings, renderCodexAgent, rootStatements } from "./codex-agent.js";
+import { retiredRoles } from "../backends/codex/subagent-config/server/infrastructure/retired-roles.js";
 import {
   copyFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -691,12 +693,15 @@ function writeAgent(dest, content, { force, dryRun, preserve = false, regenerate
     // An overwrite of a preserve-rule destination first snapshots the user's
     // model settings from the file on disk and writes them back into the fresh
     // render (null: nothing preserved — the render as-is).
-    const preserved = exists && preserve
-      ? dirname(dest).endsWith(`${sep}agents`) && dest.endsWith(".toml")
+    let preserved = null;
+    if (exists && preserve) {
+      preserved = dirname(dest).endsWith(`${sep}agents`) && dest.endsWith(".toml")
         ? preserveCodexSettings(readUtf8(dest), content)
-        : preserveModelSettings(dest, readUtf8(dest), content)
-      : null;
-    writeFileSync(dest, preserved !== null ? preserved : content);
+        : preserveModelSettings(dest, readUtf8(dest), content);
+    } else if (preserve && basename(dirname(dest)) === "agents" && /^visual\.(md|toml)$/.test(basename(dest))) {
+      preserved = migrateVisualSettings(dest, content);
+    }
+    writeFileSync(dest, preserved ?? content);
   }
   counts[exists ? "overwritten" : "created"]++;
   const why = dryRun ? "  (dry-run)" : regenerate && exists && !force ? "  (refreshed: rendered from this release)" : "";
@@ -1008,7 +1013,56 @@ function assembleBackend(name, outDir, opts, counts, usedSlots) {
   for (const agentName of Object.keys(backend.agents).sort()) {
     writeAgent(join(outDir, `${agentName}.md`), assembleAgent(name, agentName, slots), opts, counts);
   }
+  if (opts.force) archiveRetiredRoles(outDir, "md", opts.dryRun);
   if (usedSlots === undefined) warnUnusedSlots(name, slots);
+}
+
+function retiredSource(file, name) {
+  if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) return null;
+  const source = readUtf8(file);
+  if (!source?.includes("## Disciplines") || !retiredRoles[name].some(marker => source.includes(marker))) return null;
+  if (file.endsWith(".toml") && /^name\s*=\s*["']([^"']+)["']/m.exec(source)?.[1] !== name) return null;
+  return source;
+}
+
+// Take a single role's settings, never a mixture of model and effort from different roles.
+function migrateVisualSettings(dest, fresh) {
+  const toml = dest.endsWith(".toml");
+  let fallback = null;
+  for (const name of ["observer", "spotter"]) {
+    const file = join(dirname(dest), name + (toml ? ".toml" : ".md"));
+    const source = retiredSource(file, name);
+    if (!source) continue;
+    if (toml) {
+      const candidate = preserveCodexSettings(source, fresh);
+      if (rootStatements(source).some(({ key }) => key === "model")) return candidate;
+      if (candidate !== fresh) fallback ??= candidate;
+    } else {
+      const saved = snapshotFrontmatterKeys(source.replace(/\r\n/g, "\n"), modelSettingsRule(dest).keys);
+      const model = saved.find(({ key }) => key === "model");
+      if (model && !/^\s*model:\s*["']?inherit["']?\s*(?:#.*)?$/.test(model.line)) return restoreFrontmatterKeys(saved, fresh);
+      if (saved.some(({ key }) => key !== "model")) fallback ??= restoreFrontmatterKeys(saved, fresh);
+    }
+  }
+  return fallback;
+}
+
+function archiveRetiredRoles(dir, ext, dryRun) {
+  const backup = join(dirname(dir), "my-workbench-agent-backups");
+  let count = 0;
+  for (const name of Object.keys(retiredRoles)) {
+    const file = join(dir, `${name}.${ext}`);
+    if (!retiredSource(file, name)) continue;
+    count++;
+    console.log(`  migrate    ${file} -> ${backup}/${dryRun ? " (dry-run)" : ""}`);
+    if (!dryRun) {
+      const existing = lstatSync(backup, { throwIfNoEntry: false });
+      if (existing && !existing.isDirectory()) throw new Error(`Expected a regular backup directory: ${backup}`);
+      mkdirSync(backup, { recursive: true });
+      renameSync(file, join(backup, `${name}-${randomUUID()}.${ext}`));
+    }
+  }
+  return count;
 }
 
 /** True when the path is at or below the user's home directory (for "~/" display). */
@@ -1363,6 +1417,7 @@ function applyCodex(opts, counts) {
     throw error;
   }
   retireCodexFixer(root, opts);
+  if (opts.force) archiveRetiredRoles(join(root, "agents"), "toml", opts.dryRun);
   warnUnusedSlots("codex", usedSlots);
   console.log("  note       restart ChatGPT / Codex after deployment; the orchestrator block is maintained in the active global AGENTS file");
 }
@@ -1507,6 +1562,7 @@ async function assembleCommand({ check }) {
   }
   warnUnusedSlots("opencode", opencodeSlots);
 
+  for (const dir of [outDir, opencodeDir]) outdated += archiveRetiredRoles(dir, "md", check);
   outdated += syncOpencodeAssets({ check });
   outdated += syncSolutions({ check });
 

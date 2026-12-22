@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+const policy = read('agents/prompts/orchestrator.md');
+const routes = new Map(policy.split('\n')
+  .filter(line => /^\| [a-z]+ \|/.test(line))
+  .map(line => {
+    const [, role, include, exclude] = line.split('|').map(cell => cell.trim());
+    assert.ok(include && exclude, role);
+    return [role, { include, exclude }];
+  }));
+
+for (const backend of ['claude', 'codex', 'opencode', 'zcode']) {
+  test(backend + ' native routing matches both sides of every policy route', () => {
+    const { agents } = JSON.parse(read('backends/' + backend + '/roster.json'));
+    assert.deepEqual(Object.keys(agents).sort(), [...routes.keys()].sort());
+    for (const [role, { include, exclude }] of routes) {
+      const { description } = agents[role];
+      assert.ok(description.includes('Use when: ' + include + '. Do NOT use when: ' + exclude + '.'), role);
+    }
+  });
+}
+
+test('visual owns both modes and defaults to read-only analysis', () => {
+  const visual = read('agents/prompts/visual.md');
+  assert.ok(routes.has('visual'));
+  assert.match(visual, /Analyze \(default\).*No shell, writes or live capture/);
+  assert.match(visual, /Capture .*explicit request.*surface, state and timing/);
+  for (const role of routes.keys()) {
+    assert.doesNotMatch(read('agents/prompts/' + role + '.md'), /\b(observer|spotter)\b/i, role);
+  }
+  assert.doesNotMatch(read('agents/disciplines.md'), /\b(observer|spotter)\b/i);
+});
+
+test('the shared handoff defines both messages and replaces role-specific XML reports', () => {
+  const disciplines = read('agents/disciplines.md');
+  const fields = section => [...section.matchAll(/^- (\w+) — /gm)].map(match => match[1]);
+  const [brief, report] = disciplines.split('## Handoff')[1].split('## Tool limits')[0].split('Terminal report');
+  assert.deepEqual(fields(brief), ['ID', 'Goal', 'Inputs', 'Scope', 'Checks', 'Stop']);
+  assert.deepEqual(fields(report), ['ID', 'Status', 'Result', 'Evidence', 'Error']);
+  for (const role of routes.keys()) {
+    const body = read('agents/prompts/' + role + '.md');
+    assert.doesNotMatch(body, /<\/?(?:summary|changes|deliverables|verification|results|files|answer)>/i, role);
+    if (role !== 'orchestrator') {
+      assert.match(body, /Use when/);
+      assert.match(body, /Do NOT use when/);
+    }
+  }
+});

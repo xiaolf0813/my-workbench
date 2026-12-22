@@ -31,6 +31,7 @@
     "backends/codex/subagent-config/mcp.json",
     "backends/codex/subagent-config/runtime/",
     "backends/codex/subagent-config/server/infrastructure/root-statements.js",
+    "backends/codex/subagent-config/server/infrastructure/retired-roles.js",
     "backends/claude/",
     "backends/opencode/",
     "backends/zcode/",

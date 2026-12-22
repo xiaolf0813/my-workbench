@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { lstatSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { retiredRoles } from "../infrastructure/retired-roles.js";
+import { rootStatements } from "../infrastructure/root-statements.js";
 import { applyRemoteOrchestration, MANAGED_BLOCK_BEGIN, MANAGED_BLOCK_END } from "./ssh-orchestration-apply.js";
 
 const ORCHESTRATION_FILES = [
-  ...["designer", "developer", "driver", "explorer", "improver", "intake", "librarian", "observer", "oracle", "spotter"]
+  ...["designer", "developer", "driver", "explorer", "intake", "librarian", "oracle", "visual"]
     .map((name) => "agents/" + name + ".toml"),
   ...["android-compose-gui-test.md", "cleanup-artifacts.mjs", "heavy-run.mjs", "task-queue.mjs", "toolkit-gui-test.md"]
     .map((name) => "my-workbench-solutions/" + name),
@@ -32,6 +34,20 @@ export function readOrchestration(root: string) {
   if (policy.includes("my-workbench-config.json")) {
     throw new Error("Update the local MyWorkbench orchestration before syncing. Its dispatch policy still uses model profiles.");
   }
+  // A non-force install can update the plugin while keeping older prompts.
+  const retired = new RegExp("\\b(" + Object.keys(retiredRoles).join("|") + ")\\b", "i");
+  const update = "Update the local orchestration with my-workbench --codex --force before syncing.";
+  if (retired.test(policy.toString("utf8"))) throw new Error(update + " The policy references a retired role.");
+  for (const [name, encoded] of Object.entries(files)) {
+    if (!name.startsWith("agents/")) continue;
+    const statements = rootStatements(Buffer.from(encoded, "base64").toString("utf8"));
+    const body = statements.find(({ key }) => key === "developer_instructions")?.raw;
+    if (!body || retired.test(body) ||
+        (name === "agents/oracle.toml" && !/\bretrospective\b/i.test(body)) ||
+        (name === "agents/visual.toml" && !body.includes("## Visual evidence"))) {
+      throw new Error(update + " Check " + name + ".");
+    }
+  }
   for (const name of ["AGENTS.override.md", "AGENTS.md"]) {
     const source = read(name, true)?.toString("utf8") ?? "";
     const start = source.indexOf(MANAGED_BLOCK_BEGIN);
@@ -51,7 +67,7 @@ export function orchestrationCommand(codexHome: string, deployment: ReturnType<t
   if (/[\x60\r\n]/.test(codexHome)) throw new Error("Remote CODEX_HOME contains characters unsupported by the AGENTS loader.");
   const loader = deployment.loader.replace(POLICY_REFERENCE, () => "at `" + codexHome + "/my-workbench-orchestrator.md`");
   const payload = Buffer.from(JSON.stringify({ files: deployment.files, loader }));
-  const args = [codexHome, randomUUID(), ORCHESTRATION_FILES, MANAGED_BLOCK_BEGIN, MANAGED_BLOCK_END];
+  const args = [codexHome, randomUUID(), ORCHESTRATION_FILES, MANAGED_BLOCK_BEGIN, MANAGED_BLOCK_END, retiredRoles];
   const invocation = "(" + applyRemoteOrchestration.toString() + ")(require('node:fs'), require('node:path'), ..." + JSON.stringify(args) + ")";
   const script = "try {" + invocation + "} catch (error) { console.error('REMOTE_ORCHESTRATION_FAILED: ' + error.message); process.exitCode = 1; }";
   return { script, payload };
