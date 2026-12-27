@@ -12,6 +12,7 @@ import {
   List,
   ListItem,
   Markdown,
+  on,
   plugin,
   read,
   RelativeTime,
@@ -29,6 +30,7 @@ import type {
   CooldownEntry,
   InstalledAgentOption,
   ModelOption,
+  RemoteEnvironmentInfo,
   RoleName,
   RolePromptResult,
   RoleRouting,
@@ -68,6 +70,7 @@ const stateAtom = atom<WorkbenchState | null>(null)
 const loadingAtom = atom(true)
 const savingRoleAtom = atom<RoleName | null>(null)
 const launchingAtom = atom(false)
+const syncingEnvAtom = atom<string | null>(null)
 const toastAtom = atom<{ tone: 'success' | 'danger' | 'neutral'; text: string } | null>(null)
 const promptCacheAtom = atom<Record<string, RolePromptResult>>({})
 const promptLoadingAtom = atom(false)
@@ -384,7 +387,56 @@ function buildEffortOptions(models: ModelOption[], modelId: string, current: str
   return options
 }
 
+async function syncRemoteEnvironment(envId: string, worktreeSelector?: string): Promise<void> {
+  set(syncingEnvAtom, envId)
+  set(toastAtom, null)
+  try {
+    const reqInput = worktreeSelector
+      ? { environmentId: envId, worktreeSelector }
+      : { environmentId: envId }
+    const res = await plugin.request(
+      'workbench.syncRemote',
+      reqInput,
+      { timeoutMs: 90000 }
+    )
+    if (!res.ok) {
+      set(toastAtom, { tone: 'danger', text: `Sync failed: ${res.error ?? 'unknown error'}` })
+      return
+    }
+    set(toastAtom, { tone: 'success', text: `Synced ${res.fileCount} files to ${res.label}` })
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err)
+    set(toastAtom, { tone: 'danger', text: `Sync failed: ${message}` })
+  } finally {
+    set(syncingEnvAtom, null)
+  }
+}
+
+function findMissingRemoteAgents(state: WorkbenchState): string[] {
+  const remoteAgents = state.workspace.remoteInstalledAgents
+  if (!remoteAgents) return []
+  const available = new Set(remoteAgents)
+  const missing = new Set<string>()
+  for (const role of ROLE_ORDER) {
+    for (const cand of state.roles[role]?.candidates ?? []) {
+      if (cand.agent && !available.has(cand.agent)) missing.add(cand.agent)
+    }
+  }
+  return Array.from(missing)
+}
+
+function findEnvForWorkspace(state: WorkbenchState): RemoteEnvironmentInfo | null {
+  const { environmentId, environmentName } = state.workspace
+  if (!environmentId && !environmentName) return null
+  return (
+    state.remoteEnvironments.find(
+      (e) => (environmentId && e.id === environmentId) || (environmentName && e.name === environmentName)
+    ) ?? null
+  )
+}
+
 export function setup(ctx: PanelContext): void {
+  let lastWorkspaceId: string | null | undefined = undefined
   ctx.subscriptions.push(
     plugin.on('workbench.rolesChanged', ({ roles }) => {
       const prev = read(stateAtom)
@@ -393,6 +445,21 @@ export function setup(ctx: PanelContext): void {
     plugin.on('workbench.cooldownsChanged', ({ cooldowns }) => {
       const prev = read(stateAtom)
       if (prev) set(stateAtom, { ...prev, cooldowns })
+    }),
+    plugin.on('workbench.syncChanged', ({ remoteEnvironments }) => {
+      const prev = read(stateAtom)
+      if (prev) set(stateAtom, { ...prev, remoteEnvironments })
+    }),
+    on('workspace.changed', ({ context }) => {
+      const nextId = context?.workspaceId ?? null
+      if (lastWorkspaceId === undefined) {
+        lastWorkspaceId = nextId
+        return
+      }
+      if (nextId !== lastWorkspaceId) {
+        lastWorkspaceId = nextId
+        void loadState(false)
+      }
     })
   )
 
@@ -401,6 +468,160 @@ export function setup(ctx: PanelContext): void {
   if (currentRole) {
     void loadRolePrompt(currentRole)
   }
+}
+
+function RemoteModeBanner(state: WorkbenchState, syncingEnv: string | null) {
+  const env = findEnvForWorkspace(state)
+  const envId = state.workspace.environmentId ?? env?.id ?? null
+  const envName = state.workspace.environmentName ?? env?.name ?? 'Remote host'
+  const lastSync = env?.lastSync ?? null
+  const missingAgents = findMissingRemoteAgents(state)
+  const busy = Boolean(syncingEnv && envId && syncingEnv === envId)
+
+  return (
+    <Callout tone="accent" title={`Remote · ${envName}`} icon="cloud">
+      <Stack gap="xs">
+        <Row justify="between" align="center" gap="xs" wrap>
+          <Box direction="column" grow minWidth={0}>
+            <Text size="xs">
+              Read-only on remote · synced from local.{' '}
+              {lastSync?.ok ? (
+                <>
+                  Last sync: <RelativeTime at={lastSync.syncedAt} />
+                </>
+              ) : lastSync && !lastSync.ok ? (
+                'Last sync failed.'
+              ) : (
+                'Not synced yet.'
+              )}
+            </Text>
+          </Box>
+          <Box direction="row" gap="xs" align="center" shrink={false}>
+            {busy ? (
+              <Box shrink={false} align="center" justify="center">
+                <Spinner label={`Syncing ${envName}`} labelHidden />
+              </Box>
+            ) : null}
+            <Button
+              size="xs"
+              variant="solid"
+              tone="accent"
+              icon={busy ? undefined : 'upload'}
+              disabled={!envId || !state.policyPresent || busy}
+              onPress={() => {
+                if (envId) void syncRemoteEnvironment(envId, state.workspace.worktreeSelector ?? undefined)
+              }}
+            >
+              {busy ? 'Syncing...' : 'Sync from local'}
+            </Button>
+          </Box>
+        </Row>
+        {lastSync && !lastSync.ok && lastSync.error ? (
+          <Text tone="warning" size="xs">{lastSync.error}</Text>
+        ) : null}
+        {missingAgents.length > 0 ? (
+          <Text tone="warning" size="xs">
+            Missing on remote: {missingAgents.join(', ')}
+          </Text>
+        ) : null}
+      </Stack>
+    </Callout>
+  )
+}
+
+function ReadOnlyCandidatesSection(role: RoleName, state: WorkbenchState) {
+  const candidates = candidatesOf(role, state)
+  return (
+    <Stack gap="xs">
+      {candidates.map((cand, index) => (
+        <Box
+          key={`${role}-ro-${index}`}
+          direction="column"
+          gap="xs"
+          padding="sm"
+          border
+          radius="md"
+          background="card"
+        >
+          <Row justify="between" align="center" gap="xs">
+            <Row gap="xs" align="center">
+              <Badge tone={index === 0 ? 'accent' : 'neutral'}>{`#${index + 1}`}</Badge>
+              <Text size="xs" weight="medium">
+                {index === 0 ? 'Primary' : `Fallback ${index}`}
+              </Text>
+            </Row>
+            <Text size="xs">
+              {formatCandidateSummary(cand, state.installedAgents, state.modelsByAgent)}
+            </Text>
+          </Row>
+        </Box>
+      ))}
+    </Stack>
+  )
+}
+
+function RemoteSyncSection(state: WorkbenchState, syncingEnv: string | null) {
+  if (state.remoteEnvironments.length === 0) return null
+  return (
+    <Stack gap="xs">
+      <Separator />
+      <Row justify="between" align="center" gap="xs">
+        <Heading level={3}>Remote sync</Heading>
+        <Text muted size="xs">Read-only on remote</Text>
+      </Row>
+      {state.remoteEnvironments.map((env) => {
+        const busy = syncingEnv === env.id
+        const lastSync = env.lastSync
+        return (
+          <Box
+            key={env.id}
+            direction="column"
+            gap="xs"
+            padding="sm"
+            border
+            radius="md"
+            background="card"
+          >
+            <Row justify="between" align="center" gap="xs">
+              <Box direction="column" gap="xs" grow minWidth={0}>
+                <Row gap="xs" align="center">
+                  <Text size="xs" weight="medium">{env.name}</Text>
+                  {env.platform ? <Badge tone="neutral">{env.platform}</Badge> : null}
+                </Row>
+                <Text muted size="xs">
+                  {lastSync?.ok ? (
+                    <>
+                      Synced <RelativeTime at={lastSync.syncedAt} />
+                    </>
+                  ) : lastSync && !lastSync.ok ? (
+                    `Failed: ${lastSync.error ?? 'sync error'}`
+                  ) : (
+                    'Not synced'
+                  )}
+                </Text>
+              </Box>
+              <Box direction="row" gap="xs" align="center" shrink={false}>
+                {busy ? (
+                  <Box shrink={false} align="center" justify="center">
+                    <Spinner label={`Syncing ${env.name}`} labelHidden />
+                  </Box>
+                ) : null}
+                <Button
+                  size="xs"
+                  variant="outline"
+                  icon={busy ? undefined : 'upload'}
+                  disabled={!state.policyPresent || Boolean(syncingEnv)}
+                  onPress={() => void syncRemoteEnvironment(env.id)}
+                >
+                  {busy ? 'Syncing...' : 'Sync'}
+                </Button>
+              </Box>
+            </Row>
+          </Box>
+        )
+      })}
+    </Stack>
+  )
 }
 
 function RoleConfigSection(role: RoleName, state: WorkbenchState, savingRole: RoleName | null) {
@@ -587,10 +808,12 @@ export default function Panel() {
   const loading = read(loadingAtom)
   const savingRole = read(savingRoleAtom)
   const launching = read(launchingAtom)
+  const syncingEnv = read(syncingEnvAtom)
   const toast = read(toastAtom)
   const role = read(selectedRole)
   const promptCache = read(promptCacheAtom)
   const promptLoading = read(promptLoadingAtom)
+  const isRemote = state?.workspace?.mode === 'remote'
 
   const toastBar = toast ? (
     <Row justify="between" align="center">
@@ -658,7 +881,8 @@ export default function Panel() {
             </Row>
           ) : state ? (
             <>
-              {RoleConfigSection(role, state, savingRole)}
+              {isRemote ? RemoteModeBanner(state, syncingEnv) : null}
+              {isRemote ? ReadOnlyCandidatesSection(role, state) : RoleConfigSection(role, state, savingRole)}
               <Separator />
               {PromptSection(role, promptCache[role], promptLoading)}
             </>
@@ -732,6 +956,8 @@ export default function Panel() {
             </Callout>
           ) : null}
 
+          {isRemote ? RemoteModeBanner(state, syncingEnv) : null}
+
           {state.catalogError ? (
             <Callout tone="warning" title="CLI catalog unavailable" icon="warning">
               <Text size="xs">{state.catalogError}</Text>
@@ -783,8 +1009,16 @@ export default function Panel() {
           </List>
 
           <Text muted size="xs">
-            Auto-saved to <Code>{`${state.root.replace(/\\/g, '/')}/roles.json`}</Code> · {state.cooldownHours}h cooldown
+            {isRemote
+              ? 'Synced from local ~/.my-workbench/orca/roles.json'
+              : (
+                <>
+                  Auto-saved to <Code>{`${state.root.replace(/\\/g, '/')}/roles.json`}</Code> · {state.cooldownHours}h cooldown
+                </>
+              )}
           </Text>
+
+          {!isRemote ? RemoteSyncSection(state, syncingEnv) : null}
         </Stack>
       ) : (
         <EmptyState

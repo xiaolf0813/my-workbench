@@ -1,8 +1,9 @@
 import { spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { gzipSync } from "node:zlib";
 
 export const SPECIALIST_ROLES = [
   "ui",
@@ -385,8 +386,12 @@ function writeSpecFile(root, prefix, content) {
   return file;
 }
 
-export async function queryInstalledAgents({ cwd = process.cwd() } = {}) {
-  const res = await runOrca(["agent", "installed", "--json"], { cwd, timeoutMs: 30000 });
+export async function queryInstalledAgents({ cwd = process.cwd(), environment, worktree } = {}) {
+  const args = ["agent", "installed"];
+  if (environment && String(environment).trim()) args.push("--environment", String(environment).trim());
+  if (worktree && String(worktree).trim()) args.push("--worktree", String(worktree).trim());
+  args.push("--json");
+  const res = await runOrca(args, { cwd, timeoutMs: 30000 });
   if (!res.ok) {
     throw new Error(`Failed to query installed Orca agents: ${res.stderr || res.stdout || `exit ${res.exitCode}`}`);
   }
@@ -394,8 +399,12 @@ export async function queryInstalledAgents({ cwd = process.cwd() } = {}) {
   return Array.isArray(agents) ? agents : [];
 }
 
-export async function queryAgentModels({ cwd = process.cwd() } = {}) {
-  const res = await runOrca(["agent", "models", "--json"], { cwd, timeoutMs: 60000 });
+export async function queryAgentModels({ cwd = process.cwd(), environment, worktree } = {}) {
+  const args = ["agent", "models"];
+  if (environment && String(environment).trim()) args.push("--environment", String(environment).trim());
+  if (worktree && String(worktree).trim()) args.push("--worktree", String(worktree).trim());
+  args.push("--json");
+  const res = await runOrca(args, { cwd, timeoutMs: 60000 });
   if (!res.ok) {
     throw new Error(`Failed to query Orca agent models: ${res.stderr || res.stdout || `exit ${res.exitCode}`}`);
   }
@@ -403,8 +412,25 @@ export async function queryAgentModels({ cwd = process.cwd() } = {}) {
   return Array.isArray(list) ? list : [];
 }
 
-async function resolveDefaultAgent({ cwd }) {
-  const installed = await queryInstalledAgents({ cwd });
+export async function queryRemoteEnvironments({ cwd = process.cwd() } = {}) {
+  const res = await runOrca(["environment", "list", "--json"], { cwd, timeoutMs: 15000 });
+  if (!res.ok) return [];
+  const list = res.json?.result?.environments;
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((item) => item && typeof item === "object" && typeof item.id === "string" && item.id.trim())
+    .map((item) => ({
+      id: item.id.trim(),
+      name: typeof item.name === "string" && item.name.trim() ? item.name.trim() : item.id.trim(),
+      platform: typeof item.hostPlatform === "string" ? item.hostPlatform : null,
+      runtimeId: typeof item.runtimeId === "string" ? item.runtimeId : null,
+      sshTargetId: typeof item.orcadDeployment?.sshTargetId === "string" ? item.orcadDeployment.sshTargetId : null,
+      connectionDependency: typeof item.connectionDependency === "string" ? item.connectionDependency : null,
+    }));
+}
+
+async function resolveDefaultAgent({ cwd, environment }) {
+  const installed = await queryInstalledAgents({ cwd, environment });
   const preferred = installed.find((item) => item?.default === true) || installed[0];
   if (!preferred?.id) {
     throw new Error("No installed Orca agent CLI was found. Configure a role's agent in ~/.my-workbench/orca/roles.json.");
@@ -421,7 +447,7 @@ function makeWorktreeName(role, taskTitle) {
   return `${base}-${randomBytes(2).toString("hex")}`;
 }
 
-async function resolveCandidateList(role, roleCfg, overrides, { cwd }) {
+async function resolveCandidateList(role, roleCfg, overrides, { cwd, environment }) {
   const hasExplicitOverride = Boolean(
     (typeof overrides.agent === "string" && overrides.agent.trim()) ||
     (typeof overrides.model === "string" && overrides.model.trim()) ||
@@ -442,7 +468,7 @@ async function resolveCandidateList(role, roleCfg, overrides, { cwd }) {
     let agent = item.agent;
     if (!agent) {
       if (cachedDefaultAgent === null) {
-        cachedDefaultAgent = await resolveDefaultAgent({ cwd });
+        cachedDefaultAgent = await resolveDefaultAgent({ cwd, environment });
       }
       agent = cachedDefaultAgent;
     }
@@ -459,6 +485,7 @@ async function resolveCandidateList(role, roleCfg, overrides, { cwd }) {
 
 export async function launchOrchestrator({
   worktree = "active",
+  environment,
   agent: agentOverride,
   model: modelOverride,
   effort: effortOverride,
@@ -469,22 +496,27 @@ export async function launchOrchestrator({
   cwd = process.cwd(),
   now = Date.now(),
 } = {}) {
+  const cleanEnv = typeof environment === "string" && environment.trim() && environment.trim() !== "local"
+    ? environment.trim()
+    : "";
   const config = readRolesConfig(root);
   const roleCfg = config.roles.orchestrator || { candidates: [emptyCandidate()] };
   const candidates = await resolveCandidateList(
     "orchestrator",
     roleCfg,
     { agent: agentOverride, model: modelOverride, effort: effortOverride },
-    { cwd },
+    { cwd, environment: cleanEnv || undefined },
   );
   const startAt = Math.max(0, Math.floor(Number(startCandidateIndex) || 0));
   const cooldowns = ignoreCooldowns ? {} : readCooldowns(root, now);
 
-  const policyPath = join(root, "orchestrator.md").replace(/\\/g, "/");
-  const rolesPath = join(root, "roles.json").replace(/\\/g, "/");
-  const dispatchPath = join(root, "my-workbench-solutions", "orca-dispatch.mjs").replace(/\\/g, "/");
-  const prompt =
-    `Load the MyWorkbench Orca orchestration policy at ${policyPath} (or call workbench_get_policy from my-workbench-orca MCP) and act as the primary Orchestrator for this workspace. Route all 8 specialist roles via node "${dispatchPath}" (or workbench_dispatch when Orca session env is forwarded to MCP) using ${rolesPath}. Briefly confirm you are ready and wait for my request.`;
+  const basePath = cleanEnv ? "~/.my-workbench/orca" : root.replace(/\\/g, "/");
+  const policyPath = `${basePath}/orchestrator.md`;
+  const rolesPath = `${basePath}/roles.json`;
+  const dispatchPath = `${basePath}/my-workbench-solutions/orca-dispatch.mjs`;
+  const prompt = cleanEnv
+    ? `Load the MyWorkbench Orca orchestration policy at ${policyPath} (synced from local) and act as the primary Orchestrator for this workspace. Route all 8 specialist roles via node "${dispatchPath}" using ${rolesPath}. Briefly confirm you are ready and wait for my request.`
+    : `Load the MyWorkbench Orca orchestration policy at ${policyPath} (or call workbench_get_policy from my-workbench-orca MCP) and act as the primary Orchestrator for this workspace. Route all 8 specialist roles via node "${dispatchPath}" (or workbench_dispatch when Orca session env is forwarded to MCP) using ${rolesPath}. Briefly confirm you are ready and wait for my request.`;
 
   const attempts = [];
   let lastRes = null;
@@ -505,7 +537,9 @@ export async function launchOrchestrator({
       continue;
     }
 
-    const args = ["agent", "launch", "--agent", cand.agent];
+    const args = ["agent", "launch"];
+    if (cleanEnv) args.push("--environment", cleanEnv);
+    args.push("--agent", cand.agent);
     if (worktree && String(worktree).trim()) {
       args.push("--worktree", String(worktree).trim());
     }
@@ -862,5 +896,618 @@ export async function inspectStatus({
     result: res.json,
     stderr: res.stderr || null,
     stdout: res.json ? null : res.stdout || null,
+  };
+}
+
+// ── Remote sync (local single source of truth -> remote paired env / SSH) ───
+
+export const REMOTE_ORCA_FILES = [
+  "orchestrator.md",
+  "roles.json",
+  "my-workbench.version",
+  ...SPECIALIST_ROLES.map((role) => `roles/${role}.md`),
+  "my-workbench-solutions/android-compose-gui-test.md",
+  "my-workbench-solutions/cleanup-artifacts.mjs",
+  "my-workbench-solutions/heavy-run.mjs",
+  "my-workbench-solutions/orca-dispatch.mjs",
+  "my-workbench-solutions/task-queue.mjs",
+  "my-workbench-solutions/toolkit-gui-test.md",
+  "plugin/mcp/orca-core.mjs",
+  "plugin/mcp/server.mjs",
+];
+
+const SSH_TARGET_RE = /^(?:[A-Za-z0-9._-]+@)?(?:[A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+\])$/;
+const PTY_LINE_WIDTH = 512;
+const PTY_LINES_PER_SEND = 6;
+
+function syncStateFile(root) {
+  return join(root, "sync-state.json");
+}
+
+export function readSyncState(root = orcaRoot()) {
+  const file = syncStateFile(root);
+  if (!existsSync(file)) return { version: 1, targets: {} };
+  try {
+    const parsed = JSON.parse(readFileSync(file, "utf8"));
+    const targets = parsed && typeof parsed === "object" && parsed.targets && typeof parsed.targets === "object"
+      ? parsed.targets
+      : {};
+    return { version: 1, targets };
+  } catch {
+    return { version: 1, targets: {} };
+  }
+}
+
+export function recordSyncResult(key, record, root = orcaRoot()) {
+  const current = readSyncState(root);
+  current.targets[key] = { ...record, key };
+  const file = syncStateFile(root);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, JSON.stringify(current, null, 2) + "\n", "utf8");
+  return current;
+}
+
+export function buildRemoteSkillTemplate() {
+  return [
+    "---",
+    "name: my-workbench-orca",
+    "description: >-",
+    "  Multi-agent orchestration across different CLIs in Orca via MyWorkbench: routes all 8 specialist",
+    "  roles (explorer, librarian, visual, ui, developer, oracle, driver, intake) to configured",
+    "  CLIs/models using `orca orchestration worker-start`. Use in primary Orca sessions for multi-step",
+    "  coding, planning, review, or verification. Do NOT activate when your prompt contains an Orca",
+    "  Worker preamble (Task and Dispatch IDs).",
+    "---",
+    "",
+    "# MyWorkbench on Orca (Synced from Local)",
+    "",
+    "If your prompt contains an Orca Worker preamble with Task and Dispatch IDs, stop reading this",
+    "skill: you are a dispatched leaf specialist — follow your assigned role prompt and never delegate.",
+    "",
+    "In a primary Orca session:",
+    "1. Load the full orchestration policy from `{{REMOTE_ORCA_ROOT}}/orchestrator.md`.",
+    "2. Follow the policy together with project instructions, routing all 8 specialist roles through",
+    '   `node "{{REMOTE_ORCA_ROOT}}/my-workbench-solutions/orca-dispatch.mjs"` from your shell.',
+    "3. Role routing in `{{REMOTE_ORCA_ROOT}}/roles.json` is synced from your local MyWorkbench setup",
+    "   (edit locally and sync again rather than editing on the remote host).",
+    "",
+  ].join("\n");
+}
+
+function remoteApplyBundleFn(requireFn, payload, syncId) {
+  const fs = requireFn("node:fs");
+  const os = requireFn("node:os");
+  const path = requireFn("node:path");
+  const home = os.homedir();
+  const remoteOrcaRoot = path.join(home, ".my-workbench", "orca");
+  const remoteSkillFile = path.join(home, ".agents", "skills", "my-workbench-orca", "SKILL.md");
+
+  function assertNoSymlink(target) {
+    const info = fs.lstatSync(target, { throwIfNoEntry: false });
+    if (info && info.isSymbolicLink()) {
+      throw new Error(`Symbolic link in MyWorkbench sync path: ${target}`);
+    }
+    return info;
+  }
+
+  function ensureDir(dir) {
+    const parent = path.dirname(dir);
+    if (parent !== dir) ensureDir(parent);
+    const info = assertNoSymlink(dir);
+    if (!info) fs.mkdirSync(dir, { recursive: false });
+    else if (!info.isDirectory()) throw new Error(`Expected directory at ${dir}`);
+  }
+
+  const rootPrefix = remoteOrcaRoot.endsWith(path.sep) ? remoteOrcaRoot : remoteOrcaRoot + path.sep;
+  const writes = [];
+  for (const [rel, content] of Object.entries(payload.files || {})) {
+    if (typeof rel !== "string" || !rel || rel.startsWith("/") || rel.includes("\\") || rel.includes("\0")) {
+      throw new Error(`Invalid relative sync path: ${rel}`);
+    }
+    const target = path.resolve(remoteOrcaRoot, ...rel.split("/"));
+    if (!target.startsWith(rootPrefix)) {
+      throw new Error(`Sync path escaped root: ${rel}`);
+    }
+    writes.push({ file: target, data: Buffer.from(String(content), "utf8") });
+  }
+  const posixRoot = remoteOrcaRoot.replace(/\\/g, "/");
+  const skillText = String(payload.skillTemplate || "").replace(/\{\{REMOTE_ORCA_ROOT\}\}/g, posixRoot);
+  writes.push({ file: remoteSkillFile, data: Buffer.from(skillText, "utf8") });
+
+  const applied = [];
+  try {
+    for (const item of writes) {
+      ensureDir(path.dirname(item.file));
+      const existing = assertNoSymlink(item.file);
+      if (existing && !existing.isFile()) {
+        throw new Error(`Expected regular file at ${item.file}`);
+      }
+      const priorData = existing ? fs.readFileSync(item.file) : null;
+      if (priorData && priorData.equals(item.data)) continue;
+      const tmp = `${item.file}.mw-tmp-${syncId}`;
+      const bak = `${item.file}.mw-bak-${syncId}`;
+      fs.writeFileSync(tmp, item.data);
+      let backedUp = false;
+      if (existing) {
+        fs.renameSync(item.file, bak);
+        backedUp = true;
+      }
+      fs.renameSync(tmp, item.file);
+      applied.push({ file: item.file, tmp, bak, backedUp });
+    }
+    for (const entry of applied) {
+      if (entry.backedUp) {
+        try { fs.unlinkSync(entry.bak); } catch {}
+      }
+    }
+  } catch (err) {
+    for (let i = applied.length - 1; i >= 0; i--) {
+      const entry = applied[i];
+      try {
+        if (entry.backedUp && fs.existsSync(entry.bak)) {
+          fs.renameSync(entry.bak, entry.file);
+        } else if (fs.existsSync(entry.file)) {
+          fs.unlinkSync(entry.file);
+        }
+      } catch {}
+      try { if (fs.existsSync(entry.tmp)) fs.unlinkSync(entry.tmp); } catch {}
+    }
+    throw err;
+  }
+
+  return {
+    remoteHome: home,
+    remoteOrcaRoot,
+    remoteSkillFile,
+    fileCount: Object.keys(payload.files || {}).length,
+    version: String(payload.files?.["my-workbench.version"] || "").trim() || null,
+  };
+}
+
+export function buildRemoteSyncPayload(root = orcaRoot()) {
+  const files = {};
+  for (const rel of REMOTE_ORCA_FILES) {
+    const abs = join(root, ...rel.split("/"));
+    const info = lstatSync(abs, { throwIfNoEntry: false });
+    if (!info) {
+      throw new Error(`Local Orca file missing: ${abs}. Run 'npx my-workbench --orca' first.`);
+    }
+    if (info.isSymbolicLink() || !info.isFile()) {
+      throw new Error(`Expected a regular file at ${abs}.`);
+    }
+    files[rel] = readFileSync(abs, "utf8");
+  }
+  const syncId = randomBytes(4).toString("hex");
+  const script = `const res=(${remoteApplyBundleFn.toString()})(require,p,${JSON.stringify(syncId)});return res;`;
+  const envelope = {
+    version: 1,
+    files,
+    skillTemplate: buildRemoteSkillTemplate(),
+    script,
+  };
+  const jsonBuf = Buffer.from(JSON.stringify(envelope), "utf8");
+  const sha256 = createHash("sha256").update(jsonBuf).digest("hex");
+  const gzBuf = gzipSync(jsonBuf, { level: 9 });
+  const gzBase64 = gzBuf.toString("base64");
+  return {
+    jsonBuf,
+    gzBuf,
+    gzBase64,
+    sha256,
+    fileCount: REMOTE_ORCA_FILES.length,
+    version: String(files["my-workbench.version"] || "").trim() || null,
+  };
+}
+
+export function buildRemoteReceiverScript({ token, expectedSha256, mode = "stdin" }) {
+  const okPrefix = `__MW_SYNC_OK_${token}__:`;
+  const errPrefix = `__MW_SYNC_ERR_${token}__:`;
+  const endTag = ":__MW_END__\\n";
+  const runBody =
+    `const raw=require("zlib").gunzipSync(Buffer.from(s,"base64"));` +
+    `if(require("crypto").createHash("sha256").update(raw).digest("hex")!==${JSON.stringify(expectedSha256)})throw new Error("SHA-256 mismatch");` +
+    `const p=JSON.parse(raw.toString("utf8"));` +
+    `const out=new Function("require","p",p.script)(require,p);` +
+    `process.stdout.write("\\n"+${JSON.stringify(okPrefix)}+Buffer.from(JSON.stringify(out)).toString("base64")+${JSON.stringify(endTag)});process.exit(0);`;
+  const failBody =
+    `process.stdout.write("\\n"+${JSON.stringify(errPrefix)}+Buffer.from(String(e&&e.message||e)).toString("base64")+${JSON.stringify(endTag)});process.exit(1)`;
+  if (mode === "pty") {
+    const beginMarker = `__MW_SYNC_BEGIN_${token}__`;
+    const endMarker = `__MW_SYNC_END_${token}__`;
+    return (
+      `const r=require("readline").createInterface({input:process.stdin,crlfDelay:Infinity});` +
+      `let a=0,s="";` +
+      `r.on("line",l=>{const t=l.trim();` +
+      `if(t===${JSON.stringify(beginMarker)}){a=1;return}` +
+      `if(t===${JSON.stringify(endMarker)}){r.close();try{${runBody}}catch(e){${failBody}}return}` +
+      `if(a&&/^[A-Za-z0-9+/=]+$/.test(t))s+=t});`
+    );
+  }
+  return (
+    `let s="";process.stdin.setEncoding("utf8");` +
+    `process.stdin.on("data",c=>{s+=c.replace(/[^A-Za-z0-9+/=]/g,"")});` +
+    `process.stdin.on("end",()=>{try{${runBody}}catch(e){${failBody}}});`
+  );
+}
+
+function buildRemoteShellCommand(receiverScript, token, { quietPty = false } = {}) {
+  const noNodeB64 = Buffer.from("Remote Node.js is not installed or not on PATH", "utf8").toString("base64");
+  const scriptB64 = Buffer.from(receiverScript, "utf8").toString("base64");
+  const stty = quietPty ? "stty -echo 2>/dev/null||true;" : "";
+  const nodeExec = quietPty ? "node -e" : "exec node -e";
+  const restoreEcho = quietPty ? ";stty echo 2>/dev/null||true" : "";
+  return `sh -c '${stty}command -v node>/dev/null 2>&1||{ printf "\\n__MW_SYNC_""ERR_${token}__:${noNodeB64}:__MW_END__\\n"${restoreEcho};exit 1;};${nodeExec} "eval(Buffer.from(\\"${scriptB64}\\",\\"base64\\").toString())"${restoreEcho}'`;
+}
+
+function parseSyncMarker(output, token) {
+  const text = String(output || "");
+  const okB64Re = new RegExp(`__MW_SYNC_OK_${token}__:([A-Za-z0-9+/=\\s]+?):__MW_END__`);
+  const errB64Re = new RegExp(`__MW_SYNC_ERR_${token}__:([A-Za-z0-9+/=\\s]+?):__MW_END__`);
+  const okB64Match = text.match(okB64Re);
+  if (okB64Match) {
+    try {
+      const decoded = Buffer.from(okB64Match[1].replace(/\s+/g, ""), "base64").toString("utf8");
+      return { ok: true, data: JSON.parse(decoded) };
+    } catch {
+      return { ok: false, error: "Remote sync returned malformed confirmation JSON." };
+    }
+  }
+  const errB64Match = text.match(errB64Re);
+  if (errB64Match) {
+    const decoded = Buffer.from(errB64Match[1].replace(/\s+/g, ""), "base64").toString("utf8");
+    return { ok: false, error: decoded.trim() || "Remote sync failed." };
+  }
+  // Fallback for raw unencoded markers.
+  const okRe = new RegExp(`(?:^|[\\r\\n])\\s*__MW_SYNC_OK_${token}__:(\\{[^\\r\\n]+\\})`);
+  const errRe = new RegExp(`(?:^|[\\r\\n])\\s*__MW_SYNC_ERR_${token}__:([^\\r\\n]+)`);
+  const okMatch = text.match(okRe);
+  if (okMatch) {
+    try {
+      return { ok: true, data: JSON.parse(okMatch[1]) };
+    } catch {
+      return { ok: false, error: "Remote sync returned malformed confirmation JSON." };
+    }
+  }
+  const errMatch = text.match(errRe);
+  if (errMatch) {
+    return { ok: false, error: errMatch[1].trim() };
+  }
+  return null;
+}
+
+function extractTerminalLines(res) {
+  const termTail = res.json?.result?.terminal?.tail;
+  if (Array.isArray(termTail)) return termTail.join("\n");
+  if (typeof termTail === "string") return termTail;
+  const tail = res.json?.result?.tail;
+  if (Array.isArray(tail)) return tail.join("\n");
+  if (typeof tail === "string") return tail;
+  if (Array.isArray(res.json?.result?.lines)) return res.json.result.lines.join("\n");
+  if (typeof res.json?.result?.text === "string") return res.json.result.text;
+  if (typeof res.json?.result?.output === "string") return res.json.result.output;
+  return res.stdout || "";
+}
+
+function chunkBase64ForPty(b64, lineWidth = PTY_LINE_WIDTH, linesPerSend = PTY_LINES_PER_SEND) {
+  const lines = [];
+  for (let i = 0; i < b64.length; i += lineWidth) {
+    lines.push(b64.slice(i, i + lineWidth));
+  }
+  const batches = [];
+  for (let i = 0; i < lines.length; i += linesPerSend) {
+    batches.push(lines.slice(i, i + linesPerSend).join("\n"));
+  }
+  return batches;
+}
+
+function delay(ms) {
+  return new Promise((resolvePromise) => setTimeout(resolvePromise, ms));
+}
+
+export async function syncToOrcaEnvironment({
+  environment,
+  worktree,
+  label,
+  root = orcaRoot(),
+  cwd = process.cwd(),
+  now = Date.now(),
+} = {}) {
+  const cleanEnv = String(environment || "").trim();
+  if (!cleanEnv) throw new Error("'environment' is required for Orca remote sync.");
+  const displayLabel = String(label || cleanEnv).trim();
+  const payload = buildRemoteSyncPayload(root);
+  const token = randomBytes(6).toString("hex");
+  const key = `env:${cleanEnv}`;
+
+  let selector = typeof worktree === "string" && worktree.trim() ? worktree.trim() : "";
+  if (!selector) {
+    const ps = await runOrca(["worktree", "ps", "--environment", cleanEnv, "--limit", "20", "--json"], {
+      cwd,
+      timeoutMs: 20000,
+    });
+    if (!ps.ok) {
+      const error = extractFailureDetail(ps);
+      recordSyncResult(key, {
+        label: displayLabel,
+        mode: "environment",
+        syncedAt: now,
+        fileCount: 0,
+        version: payload.version,
+        remoteHome: null,
+        remoteOrcaRoot: null,
+        ok: false,
+        error,
+      }, root);
+      return { ok: false, mode: "environment", environment: cleanEnv, label: displayLabel, worktree: null, fileCount: 0, version: payload.version, remoteHome: null, remoteOrcaRoot: null, syncedAt: now, error };
+    }
+    const worktrees = Array.isArray(ps.json?.result?.worktrees) ? ps.json.result.worktrees : [];
+    const chosen = worktrees.find((w) => w?.isActive) || worktrees[0];
+    if (!chosen) {
+      const error = `No open workspace found on remote environment '${displayLabel}'.`;
+      recordSyncResult(key, {
+        label: displayLabel,
+        mode: "environment",
+        syncedAt: now,
+        fileCount: 0,
+        version: payload.version,
+        remoteHome: null,
+        remoteOrcaRoot: null,
+        ok: false,
+        error,
+      }, root);
+      return { ok: false, mode: "environment", environment: cleanEnv, label: displayLabel, worktree: null, fileCount: 0, version: payload.version, remoteHome: null, remoteOrcaRoot: null, syncedAt: now, error };
+    }
+    selector = chosen.address?.worktree || (chosen.worktreeId ? `id:${chosen.worktreeId}` : `path:${chosen.path}`);
+  }
+
+  let terminalHandle = null;
+  try {
+    const created = await runOrca(
+      ["terminal", "create", "--environment", cleanEnv, "--worktree", selector, "--title", "MyWorkbench Sync", "--json"],
+      { cwd, timeoutMs: 30000 },
+    );
+    if (!created.ok) {
+      throw new Error(extractFailureDetail(created));
+    }
+    terminalHandle = created.json?.result?.terminal?.handle ?? created.json?.result?.handle ?? null;
+    if (!terminalHandle) {
+      throw new Error("Remote terminal created without returning a handle.");
+    }
+
+    await delay(500);
+    const receiver = buildRemoteReceiverScript({ token, expectedSha256: payload.sha256, mode: "pty" });
+    const command = buildRemoteShellCommand(receiver, token, { quietPty: true });
+    const startSend = await runOrca(
+      ["terminal", "send", "--environment", cleanEnv, "--terminal", terminalHandle, "--text", command, "--enter", "--json"],
+      { cwd, timeoutMs: 20000 },
+    );
+    if (!startSend.ok) throw new Error(extractFailureDetail(startSend));
+    await delay(300);
+
+    const beginSend = await runOrca(
+      ["terminal", "send", "--environment", cleanEnv, "--terminal", terminalHandle, "--text", `__MW_SYNC_BEGIN_${token}__`, "--enter", "--json"],
+      { cwd, timeoutMs: 20000 },
+    );
+    if (!beginSend.ok) throw new Error(extractFailureDetail(beginSend));
+
+    for (const batch of chunkBase64ForPty(payload.gzBase64)) {
+      const sent = await runOrca(
+        ["terminal", "send", "--environment", cleanEnv, "--terminal", terminalHandle, "--text", batch, "--enter", "--json"],
+        { cwd, timeoutMs: 20000 },
+      );
+      if (!sent.ok) throw new Error(extractFailureDetail(sent));
+    }
+
+    const endSend = await runOrca(
+      ["terminal", "send", "--environment", cleanEnv, "--terminal", terminalHandle, "--text", `__MW_SYNC_END_${token}__`, "--enter", "--json"],
+      { cwd, timeoutMs: 20000 },
+    );
+    if (!endSend.ok) throw new Error(extractFailureDetail(endSend));
+
+    let parsed = null;
+    let tailText = "";
+    const deadline = Date.now() + 30000;
+    while (Date.now() < deadline) {
+      const readRes = await runOrca(
+        ["terminal", "read", "--environment", cleanEnv, "--terminal", terminalHandle, "--limit", "1000", "--json"],
+        { cwd, timeoutMs: 20000 },
+      );
+      tailText = extractTerminalLines(readRes);
+      parsed = parseSyncMarker(tailText, token);
+      if (parsed) break;
+      if (readRes.json?.result?.terminal?.status === "exited") break;
+      await delay(350);
+    }
+    if (!parsed) {
+      const lastLines = tailText
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .slice(-3)
+        .join(" | ")
+        .slice(0, 240);
+      const tailHint = lastLines ? ` Tail: ${lastLines}` : "";
+      throw new Error(`Remote sync did not report a completion marker.${tailHint}`);
+    }
+    if (!parsed.ok) {
+      throw new Error(parsed.error);
+    }
+
+    const result = {
+      ok: true,
+      mode: "environment",
+      environment: cleanEnv,
+      label: displayLabel,
+      worktree: selector,
+      fileCount: parsed.data.fileCount ?? payload.fileCount,
+      version: parsed.data.version ?? payload.version,
+      remoteHome: parsed.data.remoteHome ?? null,
+      remoteOrcaRoot: parsed.data.remoteOrcaRoot ?? null,
+      syncedAt: now,
+      error: null,
+    };
+    recordSyncResult(key, {
+      label: displayLabel,
+      mode: "environment",
+      syncedAt: now,
+      fileCount: result.fileCount,
+      version: result.version,
+      remoteHome: result.remoteHome,
+      remoteOrcaRoot: result.remoteOrcaRoot,
+      ok: true,
+      error: null,
+    }, root);
+    return result;
+  } catch (err) {
+    const error = err instanceof Error ? err.message : String(err);
+    recordSyncResult(key, {
+      label: displayLabel,
+      mode: "environment",
+      syncedAt: now,
+      fileCount: 0,
+      version: payload.version,
+      remoteHome: null,
+      remoteOrcaRoot: null,
+      ok: false,
+      error,
+    }, root);
+    return {
+      ok: false,
+      mode: "environment",
+      environment: cleanEnv,
+      label: displayLabel,
+      worktree: selector,
+      fileCount: 0,
+      version: payload.version,
+      remoteHome: null,
+      remoteOrcaRoot: null,
+      syncedAt: now,
+      error,
+    };
+  } finally {
+    if (terminalHandle) {
+      await runOrca(
+        ["terminal", "close", "--environment", cleanEnv, "--terminal", terminalHandle, "--tab", "--json"],
+        { cwd, timeoutMs: 15000 },
+      ).catch(() => null);
+    }
+  }
+}
+
+export async function syncToSshTarget({
+  target,
+  port,
+  root = orcaRoot(),
+  cwd = process.cwd(),
+  now = Date.now(),
+} = {}) {
+  const cleanTarget = String(target || "").trim();
+  if (!SSH_TARGET_RE.test(cleanTarget) || cleanTarget.length > 255 || cleanTarget.startsWith("-")) {
+    throw new Error("Invalid SSH target. Use an SSH alias or user@host.");
+  }
+  let cleanPort;
+  if (port !== undefined && port !== null && String(port).trim() !== "") {
+    cleanPort = Number(port);
+    if (!Number.isInteger(cleanPort) || cleanPort < 1 || cleanPort > 65535) {
+      throw new Error("SSH port must be an integer from 1 to 65535.");
+    }
+  }
+
+  const payload = buildRemoteSyncPayload(root);
+  const token = randomBytes(6).toString("hex");
+  const receiver = buildRemoteReceiverScript({ token, expectedSha256: payload.sha256, mode: "stdin" });
+  const remoteCmd = buildRemoteShellCommand(receiver, token, { quietPty: false });
+  const sshBin = process.env.MY_WORKBENCH_TEST_SSH_BIN || "ssh";
+  const prefixArgs = process.env.MY_WORKBENCH_TEST_SSH_SCRIPT ? [process.env.MY_WORKBENCH_TEST_SSH_SCRIPT] : [];
+  const args = [
+    ...prefixArgs,
+    "-o", "BatchMode=yes",
+    "-o", "ConnectTimeout=10",
+    ...(cleanPort ? ["-p", String(cleanPort)] : []),
+    "--",
+    cleanTarget,
+    remoteCmd,
+  ];
+  const key = `ssh:${cleanTarget}`;
+
+  const sshRes = await new Promise((resolvePromise) => {
+    const child = spawn(sshBin, args, { cwd, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    let stdout = "";
+    let stderr = "";
+    const timer = setTimeout(() => {
+      try { child.kill(); } catch {}
+      resolvePromise({ ok: false, exitCode: 124, stdout, stderr: `${stderr}\nSSH sync timed out.`.trim() });
+    }, 60000);
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (chunk) => { stdout += chunk; });
+    child.stderr.on("data", (chunk) => { stderr += chunk; });
+    child.on("error", (err) => {
+      clearTimeout(timer);
+      resolvePromise({ ok: false, exitCode: 1, stdout, stderr: err.message });
+    });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      resolvePromise({ ok: code === 0, exitCode: code ?? 1, stdout, stderr });
+    });
+    child.stdin.on("error", () => {});
+    child.stdin.end(payload.gzBase64 + "\n");
+  });
+
+  const parsed = parseSyncMarker(sshRes.stdout, token);
+  if (parsed?.ok && sshRes.ok) {
+    const result = {
+      ok: true,
+      mode: "ssh",
+      environment: null,
+      label: cleanTarget,
+      worktree: null,
+      fileCount: parsed.data.fileCount ?? payload.fileCount,
+      version: parsed.data.version ?? payload.version,
+      remoteHome: parsed.data.remoteHome ?? null,
+      remoteOrcaRoot: parsed.data.remoteOrcaRoot ?? null,
+      syncedAt: now,
+      error: null,
+    };
+    recordSyncResult(key, {
+      label: cleanTarget,
+      mode: "ssh",
+      syncedAt: now,
+      fileCount: result.fileCount,
+      version: result.version,
+      remoteHome: result.remoteHome,
+      remoteOrcaRoot: result.remoteOrcaRoot,
+      ok: true,
+      error: null,
+    }, root);
+    return result;
+  }
+
+  const error = parsed && !parsed.ok
+    ? parsed.error
+    : (sshRes.stderr.trim() || sshRes.stdout.trim() || `ssh exited with status ${sshRes.exitCode}`);
+  recordSyncResult(key, {
+    label: cleanTarget,
+    mode: "ssh",
+    syncedAt: now,
+    fileCount: 0,
+    version: payload.version,
+    remoteHome: null,
+    remoteOrcaRoot: null,
+    ok: false,
+    error,
+  }, root);
+  return {
+    ok: false,
+    mode: "ssh",
+    environment: null,
+    label: cleanTarget,
+    worktree: null,
+    fileCount: 0,
+    version: payload.version,
+    remoteHome: null,
+    remoteOrcaRoot: null,
+    syncedAt: now,
+    error,
   };
 }

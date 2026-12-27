@@ -9,9 +9,12 @@ import {
   orcaRoot,
   queryAgentModels,
   queryInstalledAgents,
+  queryRemoteEnvironments,
   readCooldowns,
   readRolesConfig,
+  readSyncState,
   saveRoleConfig,
+  syncToOrcaEnvironment,
   validateRoleEntry
 } from '../mcp/orca-core.mjs'
 import type {
@@ -19,13 +22,19 @@ import type {
   InstalledAgentOption,
   LaunchOrchestratorResult,
   ModelOption,
+  RemoteEnvironmentInfo,
   RoleName,
   RolePromptResult,
   RoleRouting,
-  WorkbenchState
+  SyncRecord,
+  SyncRemoteResult,
+  WorkbenchState,
+  WorkspaceContextInfo
 } from './protocol'
 
 const FIXTURE_KEY = '__testFixture'
+const REMOTE_READONLY_ERROR =
+  'Remote workspaces use synced local config and are read-only. Switch to a local workspace to edit roles.'
 
 interface TestFixture {
   root?: string
@@ -38,6 +47,8 @@ interface TestFixture {
   catalogError?: string | null
   policyPresent?: boolean
   prompts?: Partial<Record<RoleName, string>>
+  workspace?: Partial<WorkspaceContextInfo>
+  remoteEnvironments?: RemoteEnvironmentInfo[]
 }
 
 interface CatalogCache {
@@ -85,20 +96,106 @@ async function readFixture(orca: OrcaWorkerApi): Promise<TestFixture | null> {
   return raw as unknown as TestFixture
 }
 
-async function resolveFocusedWorkspaceTarget(orca: OrcaWorkerApi): Promise<{ selector: string; cwd?: string }> {
+function localWorkspaceContext(): WorkspaceContextInfo {
+  return {
+    mode: 'local',
+    workspaceId: null,
+    displayName: null,
+    hostId: 'local',
+    environmentId: null,
+    environmentName: null,
+    worktreeSelector: null,
+    remoteInstalledAgents: null
+  }
+}
+
+function matchRemoteEnv(
+  hostId: string | null | undefined,
+  remoteEnvs: RemoteEnvironmentInfo[]
+): RemoteEnvironmentInfo | null {
+  if (!hostId || hostId === 'local') return null
+  if (hostId.startsWith('runtime:')) {
+    const rid = hostId.slice('runtime:'.length)
+    return remoteEnvs.find((e) => e.runtimeId === rid || e.id === rid) ?? null
+  }
+  if (hostId.startsWith('ssh:')) {
+    const tid = hostId.slice('ssh:'.length)
+    return remoteEnvs.find((e) => e.sshTargetId === tid || e.id === tid || e.name === tid) ?? null
+  }
+  return remoteEnvs.find((e) => e.id === hostId || e.name === hostId) ?? null
+}
+
+function attachSyncRecords(
+  rawEnvs: Array<{
+    id: string
+    name: string
+    platform: string | null
+    runtimeId: string | null
+    sshTargetId: string | null
+    connectionDependency: string | null
+  }>,
+  root: string
+): RemoteEnvironmentInfo[] {
+  const state = readSyncState(root)
+  return rawEnvs.map((env) => ({
+    ...env,
+    lastSync: ((state.targets[`env:${env.id}`] ?? state.targets[`env:${env.name}`]) as SyncRecord | undefined) ?? null
+  }))
+}
+
+async function resolveFocusedWorkspaceTarget(
+  orca: OrcaWorkerApi,
+  remoteEnvs: RemoteEnvironmentInfo[] = []
+): Promise<{ selector: string; cwd?: string; context: WorkspaceContextInfo }> {
   try {
-    const context = (await orca.host.call('workspace.readContext')) as { workspaceId?: string } | null
+    const context = (await orca.host.call('workspace.readContext')) as {
+      workspaceId?: string
+      displayName?: string
+    } | null
     const workspaceId = context?.workspaceId
-    if (!workspaceId) return { selector: 'active' }
+    if (!workspaceId) {
+      return { selector: 'active', context: localWorkspaceContext() }
+    }
     const listed = (await orca.host.call('workspace.list')) as {
-      workspaces?: Array<{ id: string; kind: 'worktree' | 'folder'; path: string }>
+      workspaces?: Array<{
+        id: string
+        kind: 'worktree' | 'folder'
+        name?: string
+        path: string
+        hostId?: string | null
+      }>
     }
     const ws = listed?.workspaces?.find((item) => item.id === workspaceId)
-    if (!ws) return { selector: 'active' }
+    if (!ws) {
+      return {
+        selector: 'active',
+        context: {
+          ...localWorkspaceContext(),
+          workspaceId,
+          displayName: context?.displayName ?? null
+        }
+      }
+    }
     const selector = ws.kind === 'folder' ? `folder:${ws.id}` : `path:${ws.path}`
-    return { selector, cwd: ws.path }
+    const hostId = ws.hostId ?? 'local'
+    const isRemote = Boolean(hostId && hostId !== 'local')
+    const matchedEnv = isRemote ? matchRemoteEnv(hostId, remoteEnvs) : null
+    return {
+      selector,
+      cwd: isRemote ? undefined : ws.path,
+      context: {
+        mode: isRemote ? 'remote' : 'local',
+        workspaceId: ws.id,
+        displayName: ws.name ?? context?.displayName ?? null,
+        hostId,
+        environmentId: matchedEnv?.id ?? null,
+        environmentName: matchedEnv?.name ?? (isRemote ? hostId : null),
+        worktreeSelector: selector,
+        remoteInstalledAgents: null
+      }
+    }
   } catch {
-    return { selector: 'active' }
+    return { selector: 'active', context: localWorkspaceContext() }
   }
 }
 
@@ -156,14 +253,32 @@ export default function activate(orca: OrcaWorkerApi): void {
         modelsByAgent: fixture.modelsByAgent ?? {},
         modelErrorsByAgent: fixture.modelErrorsByAgent ?? {},
         catalogError: fixture.catalogError ?? null,
-        policyPresent: fixture.policyPresent ?? true
+        policyPresent: fixture.policyPresent ?? true,
+        workspace: { ...localWorkspaceContext(), ...(fixture.workspace ?? {}) },
+        remoteEnvironments: fixture.remoteEnvironments ?? []
       }
     }
 
     const root = orcaRoot()
     const config = readRolesConfig(root)
     const cooldowns = readCooldowns(root) as Record<string, CooldownEntry>
-    const catalog = await loadCatalog(Boolean(input?.refreshCatalog))
+    const [catalog, rawEnvs] = await Promise.all([
+      loadCatalog(Boolean(input?.refreshCatalog)),
+      queryRemoteEnvironments()
+    ])
+    const remoteEnvironments = attachSyncRecords(rawEnvs, root)
+    const target = await resolveFocusedWorkspaceTarget(orca, remoteEnvironments)
+    const workspace = target.context
+    if (workspace.mode === 'remote' && workspace.environmentId) {
+      try {
+        const remoteAgents = await queryInstalledAgents({ environment: workspace.environmentId })
+        workspace.remoteInstalledAgents = remoteAgents
+          .filter((item): item is { id: string } => Boolean(item && typeof item.id === 'string'))
+          .map((item) => item.id)
+      } catch {
+        workspace.remoteInstalledAgents = null
+      }
+    }
     return {
       root,
       cooldownHours: config.cooldownHours,
@@ -173,7 +288,9 @@ export default function activate(orca: OrcaWorkerApi): void {
       modelsByAgent: catalog.modelsByAgent,
       modelErrorsByAgent: catalog.modelErrorsByAgent,
       catalogError: catalog.catalogError,
-      policyPresent: existsSync(join(root, 'orchestrator.md'))
+      policyPresent: existsSync(join(root, 'orchestrator.md')),
+      workspace,
+      remoteEnvironments
     }
   })
 
@@ -181,12 +298,21 @@ export default function activate(orca: OrcaWorkerApi): void {
     const validated = validateRoleEntry(role, config) as RoleRouting
     const fixture = await readFixture(orca)
     if (fixture) {
+      if (fixture.workspace?.mode === 'remote') {
+        throw new Error(REMOTE_READONLY_ERROR)
+      }
       const merged = mergeRolesConfig({ version: 2, roles: fixture.roles ?? {} })
       merged.roles[role] = validated
       const nextRoles = merged.roles as Record<RoleName, RoleRouting>
       await orca.storage.set(FIXTURE_KEY, { ...fixture, roles: nextRoles } as unknown as Record<string, never>)
       orca.panels.post('workbench.rolesChanged', { roles: nextRoles })
       return { roles: nextRoles }
+    }
+
+    const remoteEnvs = attachSyncRecords(await queryRemoteEnvironments(), orcaRoot())
+    const target = await resolveFocusedWorkspaceTarget(orca, remoteEnvs)
+    if (target.context.mode === 'remote') {
+      throw new Error(REMOTE_READONLY_ERROR)
     }
 
     const root = orcaRoot()
@@ -200,6 +326,9 @@ export default function activate(orca: OrcaWorkerApi): void {
     const defaults = defaultRolesConfig().roles[role] as RoleRouting
     const fixture = await readFixture(orca)
     if (fixture) {
+      if (fixture.workspace?.mode === 'remote') {
+        throw new Error(REMOTE_READONLY_ERROR)
+      }
       const merged = mergeRolesConfig({ version: 2, roles: fixture.roles ?? {} })
       merged.roles[role] = defaults
       const nextRoles = merged.roles as Record<RoleName, RoleRouting>
@@ -208,11 +337,86 @@ export default function activate(orca: OrcaWorkerApi): void {
       return { roles: nextRoles }
     }
 
+    const remoteEnvs = attachSyncRecords(await queryRemoteEnvironments(), orcaRoot())
+    const target = await resolveFocusedWorkspaceTarget(orca, remoteEnvs)
+    if (target.context.mode === 'remote') {
+      throw new Error(REMOTE_READONLY_ERROR)
+    }
+
     const root = orcaRoot()
     const updated = saveRoleConfig(role, defaults, root)
     const nextRoles = updated.roles as Record<RoleName, RoleRouting>
     orca.panels.post('workbench.rolesChanged', { roles: nextRoles })
     return { roles: nextRoles }
+  })
+
+  orca.panels.handle('workbench.syncRemote', async ({ environmentId, worktreeSelector }): Promise<SyncRemoteResult> => {
+    const fixture = await readFixture(orca)
+    if (fixture) {
+      const now = Date.now()
+      const envs = (fixture.remoteEnvironments ?? []).map((env) => {
+        if (env.id !== environmentId && env.name !== environmentId) return env
+        return {
+          ...env,
+          lastSync: {
+            key: `env:${env.id}`,
+            label: env.name,
+            mode: 'environment' as const,
+            syncedAt: now,
+            fileCount: 19,
+            version: '0.14.0',
+            remoteHome: '/home/dev',
+            remoteOrcaRoot: '/home/dev/.my-workbench/orca',
+            ok: true,
+            error: null
+          }
+        }
+      })
+      const targetEnv = envs.find((env) => env.id === environmentId || env.name === environmentId)
+      if (!targetEnv) {
+        return {
+          ok: false,
+          mode: 'environment',
+          environment: environmentId,
+          label: environmentId,
+          worktree: worktreeSelector ?? null,
+          fileCount: 0,
+          version: null,
+          remoteHome: null,
+          remoteOrcaRoot: null,
+          syncedAt: now,
+          error: `Unknown remote environment '${environmentId}'.`
+        }
+      }
+      await orca.storage.set(FIXTURE_KEY, { ...fixture, remoteEnvironments: envs } as unknown as Record<string, never>)
+      orca.panels.post('workbench.syncChanged', { remoteEnvironments: envs })
+      return {
+        ok: true,
+        mode: 'environment',
+        environment: targetEnv.id,
+        label: targetEnv.name,
+        worktree: worktreeSelector ?? null,
+        fileCount: 19,
+        version: '0.14.0',
+        remoteHome: '/home/dev',
+        remoteOrcaRoot: '/home/dev/.my-workbench/orca',
+        syncedAt: now,
+        error: null
+      }
+    }
+
+    const root = orcaRoot()
+    const rawEnvs = await queryRemoteEnvironments()
+    const matched = rawEnvs.find((e) => e.id === environmentId || e.name === environmentId)
+    const outcome = await syncToOrcaEnvironment({
+      environment: environmentId,
+      worktree: worktreeSelector,
+      label: matched?.name ?? environmentId,
+      root
+    })
+    const remoteEnvironments = attachSyncRecords(rawEnvs, root)
+    orca.panels.post('workbench.syncChanged', { remoteEnvironments })
+    return outcome as SyncRemoteResult
   })
 
   orca.panels.handle('workbench.clearCooldown', async ({ key }) => {
@@ -280,17 +484,19 @@ export default function activate(orca: OrcaWorkerApi): void {
         model: chosen.model || null,
         effort: chosen.effort || null,
         candidateIndex: chosenIdx >= 0 ? chosenIdx : 0,
-        worktree: 'active',
+        worktree: fixture.workspace?.worktreeSelector ?? 'active',
         handle: chosenIdx >= 0 ? 'orca_session_id:mock-orchestrator' : null,
         error: chosenIdx >= 0 ? null : 'All orchestrator candidates are on cooldown.'
       }
     }
 
     const root = orcaRoot()
-    const target = await resolveFocusedWorkspaceTarget(orca)
+    const remoteEnvs = attachSyncRecords(await queryRemoteEnvironments(), root)
+    const target = await resolveFocusedWorkspaceTarget(orca, remoteEnvs)
     const outcome = await launchOrchestrator({
       root,
       worktree: target.selector,
+      environment: target.context.environmentId ?? undefined,
       cwd: target.cwd || process.cwd()
     })
     return {

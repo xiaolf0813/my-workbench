@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import test from 'node:test'
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -17,16 +17,23 @@ function setupSandbox(t, { failSpecs = [] } = {}) {
   const home = join(root, 'home')
   const orcaHome = join(home, '.my-workbench', 'orca')
   const fakeOrcaScript = join(root, 'fake-orca.mjs')
+  const fakeSshScript = join(root, 'fake-ssh.mjs')
+  const fakeRemoteHome = join(root, 'remote-home')
   const logFile = join(root, 'fake-orca.jsonl')
+  const termStateFile = join(root, 'fake-term.json')
   mkdirSync(project, { recursive: true })
   mkdirSync(home, { recursive: true })
+  mkdirSync(fakeRemoteHome, { recursive: true })
 
   writeFileSync(
     fakeOrcaScript,
-    `import { appendFileSync, readFileSync } from 'node:fs'
+    `import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
 const args = process.argv.slice(2)
 const logFile = process.env.FAKE_ORCA_LOG
 const failSpecs = JSON.parse(process.env.FAKE_ORCA_FAILS || '[]')
+const termStateFile = process.env.FAKE_TERM_STATE
+const remoteHome = process.env.FAKE_REMOTE_HOME
 let specContent = null
 const specIdx = args.indexOf('--spec-file')
 if (specIdx !== -1 && args[specIdx + 1]) {
@@ -51,6 +58,67 @@ if (args[0] === 'agent' && args[1] === 'installed') {
       ]
     }
   }))
+  process.exit(0)
+}
+if (args[0] === 'worktree' && args[1] === 'ps') {
+  console.log(JSON.stringify({
+    ok: true,
+    result: {
+      worktrees: [
+        { isActive: true, path: '/home/dev/app', worktreeId: 'repo-1::/home/dev/app', address: { worktree: 'path:/home/dev/app' } }
+      ]
+    }
+  }))
+  process.exit(0)
+}
+if (args[0] === 'terminal' && args[1] === 'create') {
+  writeFileSync(termStateFile, JSON.stringify({ script: null, lines: [], output: '' }), 'utf8')
+  console.log(JSON.stringify({ ok: true, result: { terminal: { handle: 'term_remote_1' } } }))
+  process.exit(0)
+}
+if (args[0] === 'terminal' && args[1] === 'send') {
+  const txtIdx = args.indexOf('--text')
+  const text = txtIdx !== -1 ? args[txtIdx + 1] : ''
+  const st = existsSync(termStateFile) ? JSON.parse(readFileSync(termStateFile, 'utf8')) : { script: null, lines: [], output: '' }
+  if (!st.script && text.includes('node -e "')) {
+    const start = text.indexOf('node -e "') + 'node -e "'.length
+    const end = text.indexOf('";stty echo', start)
+    const sliceEnd = end !== -1 ? end : text.lastIndexOf('"' + "'")
+    st.script = text.slice(start, sliceEnd).replace(/\\\\"/g, '"').replace(/\\\\\\\\/g, '\\\\')
+  } else {
+    st.lines.push(text)
+    if (text.includes('__MW_SYNC_END_')) {
+      const proc = spawnSync(process.execPath, ['-e', st.script], {
+        input: st.lines.join('\\n') + '\\n',
+        encoding: 'utf8',
+        env: { ...process.env, HOME: remoteHome, USERPROFILE: remoteHome },
+      })
+      st.output = (proc.stdout || '') + (proc.stderr || '')
+    }
+  }
+  writeFileSync(termStateFile, JSON.stringify(st), 'utf8')
+  console.log(JSON.stringify({ ok: true, result: { accepted: true } }))
+  process.exit(0)
+}
+if (args[0] === 'terminal' && args[1] === 'wait') {
+  console.log(JSON.stringify({ ok: true, result: { satisfied: true } }))
+  process.exit(0)
+}
+if (args[0] === 'terminal' && args[1] === 'read') {
+  const st = existsSync(termStateFile) ? JSON.parse(readFileSync(termStateFile, 'utf8')) : { output: '' }
+  // Intentionally wrap output lines at 60 cols and return under Orca's real result.terminal.tail path.
+  const wrapped = []
+  for (const line of st.output.split(/\\r?\\n/)) {
+    if (!line) continue
+    for (let i = 0; i < line.length; i += 60) {
+      wrapped.push(line.slice(i, i + 60))
+    }
+  }
+  console.log(JSON.stringify({ ok: true, result: { terminal: { handle: 'term_remote_1', status: 'running', tail: wrapped } } }))
+  process.exit(0)
+}
+if (args[0] === 'terminal' && args[1] === 'close') {
+  console.log(JSON.stringify({ ok: true, result: { closed: true } }))
   process.exit(0)
 }
 const getFlag = (name) => {
@@ -99,6 +167,29 @@ console.log(JSON.stringify({ ok: true, result: { args } }))
     'utf8',
   )
 
+  writeFileSync(
+    fakeSshScript,
+    `import { readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+const args = process.argv.slice(2)
+const remoteCmd = args[args.length - 1]
+const start = remoteCmd.indexOf('exec node -e "') + 'exec node -e "'.length
+const end = remoteCmd.lastIndexOf('"' + "'")
+const raw = remoteCmd.slice(start, end).replace(/\\\\"/g, '"').replace(/\\\\\\\\/g, '\\\\')
+const stdin = readFileSync(0, 'utf8')
+const remoteHome = process.env.FAKE_REMOTE_HOME
+const proc = spawnSync(process.execPath, ['-e', raw], {
+  input: stdin,
+  encoding: 'utf8',
+  env: { ...process.env, HOME: remoteHome, USERPROFILE: remoteHome },
+})
+process.stdout.write(proc.stdout || '')
+process.stderr.write(proc.stderr || '')
+process.exit(proc.status ?? 1)
+`,
+    'utf8',
+  )
+
   const env = {
     ...process.env,
     HOME: home,
@@ -106,8 +197,12 @@ console.log(JSON.stringify({ ok: true, result: { args } }))
     MY_WORKBENCH_ORCA_ROOT: orcaHome,
     MY_WORKBENCH_TEST_ORCA_BIN: process.execPath,
     MY_WORKBENCH_TEST_ORCA_SCRIPT: fakeOrcaScript,
+    MY_WORKBENCH_TEST_SSH_BIN: process.execPath,
+    MY_WORKBENCH_TEST_SSH_SCRIPT: fakeSshScript,
     FAKE_ORCA_LOG: logFile,
     FAKE_ORCA_FAILS: JSON.stringify(failSpecs),
+    FAKE_TERM_STATE: termStateFile,
+    FAKE_REMOTE_HOME: fakeRemoteHome,
   }
 
   const runCli = (args, cwd = project) => spawnSync(process.execPath, [cli, ...args], {
@@ -116,7 +211,7 @@ console.log(JSON.stringify({ ok: true, result: { args } }))
     encoding: 'utf8',
   })
 
-  return { root, project, home, orcaHome, logFile, env, runCli }
+  return { root, project, home, orcaHome, fakeRemoteHome, logFile, env, runCli }
 }
 
 test('--orca installs user-level roles, policy, solutions, skill, and offline plugin without touching CWD', (t) => {
@@ -487,4 +582,98 @@ test('no_active_sender_terminal fails fast without cooldown or fallback and hint
   assert.equal(parsed.dispatches[0].attempts[0].cooledDown, false)
   assert.match(parsed.dispatches[0].stderr, /orca-dispatch\.mjs/)
   assert.equal(existsSync(join(orcaHome, 'cooldowns.json')), false)
+})
+
+test('remote sync builds POSIX payload and syncs via Orca environment and direct SSH', async (t) => {
+  const { project, orcaHome, fakeRemoteHome, logFile, env, runCli } = setupSandbox(t)
+  assert.equal(runCli(['--orca']).status, 0)
+
+  const corePath = join(orcaHome, 'plugin', 'mcp', 'orca-core.mjs')
+  const core = await import(pathToFileURL(corePath).href)
+
+  const payload = core.buildRemoteSyncPayload(orcaHome)
+  assert.equal(payload.fileCount, core.REMOTE_ORCA_FILES.length)
+  assert.equal(payload.fileCount, 19)
+  assert.match(payload.sha256, /^[0-9a-f]{64}$/)
+  const skillTpl = core.buildRemoteSkillTemplate()
+  assert.match(skillTpl, /\{\{REMOTE_ORCA_ROOT\}\}/)
+  assert.doesNotMatch(skillTpl, /[A-Za-z]:\\/)
+
+  const dispatchScript = join(orcaHome, 'my-workbench-solutions', 'orca-dispatch.mjs')
+  const envSync = spawnSync(
+    process.execPath,
+    [dispatchScript, 'sync-remote', '--environment', '192.168.84.129'],
+    { cwd: project, env, encoding: 'utf8' },
+  )
+  assert.equal(envSync.status, 0, envSync.stderr + envSync.stdout)
+  const envResult = JSON.parse(envSync.stdout)
+  assert.equal(envResult.ok, true)
+  assert.equal(envResult.fileCount, 19)
+  assert.equal(existsSync(join(fakeRemoteHome, '.my-workbench', 'orca', 'orchestrator.md')), true)
+  assert.equal(existsSync(join(fakeRemoteHome, '.my-workbench', 'orca', 'roles', 'ui.md')), true)
+  assert.equal(existsSync(join(fakeRemoteHome, '.my-workbench', 'orca', 'my-workbench-solutions', 'orca-dispatch.mjs')), true)
+  const remoteSkill = readFileSync(join(fakeRemoteHome, '.agents', 'skills', 'my-workbench-orca', 'SKILL.md'), 'utf8')
+  assert.doesNotMatch(remoteSkill, /\{\{REMOTE_ORCA_ROOT\}\}/)
+  assert.doesNotMatch(remoteSkill, /[A-Za-z]:\\/)
+
+  const calls = readFileSync(logFile, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+  assert.ok(calls.some((c) => c.args[0] === 'terminal' && c.args[1] === 'close' && c.args.includes('--tab')))
+
+  await assert.rejects(
+    core.syncToSshTarget({ target: '-oProxyCommand=bad', root: orcaHome, cwd: project }),
+    /Invalid SSH target/,
+  )
+
+  const sshSync = spawnSync(
+    process.execPath,
+    [dispatchScript, 'sync-remote', '--ssh', 'dev@192.168.84.129', '--port', '2222'],
+    { cwd: project, env, encoding: 'utf8' },
+  )
+  assert.equal(sshSync.status, 0, sshSync.stderr + sshSync.stdout)
+  const sshResult = JSON.parse(sshSync.stdout)
+  assert.equal(sshResult.ok, true)
+  assert.equal(sshResult.mode, 'ssh')
+
+  const statusRes = spawnSync(process.execPath, [dispatchScript, 'sync-status'], {
+    cwd: project,
+    env,
+    encoding: 'utf8',
+  })
+  assert.equal(statusRes.status, 0, statusRes.stderr + statusRes.stdout)
+  const statusParsed = JSON.parse(statusRes.stdout)
+  assert.equal(statusParsed.targets['env:192.168.84.129'].ok, true)
+  assert.equal(statusParsed.targets['ssh:dev@192.168.84.129'].ok, true)
+
+  // Verify remote launchOrchestrator passes --environment and uses POSIX ~/.my-workbench/orca paths
+  const savedOrcaBin = process.env.MY_WORKBENCH_TEST_ORCA_BIN
+  const savedOrcaScript = process.env.MY_WORKBENCH_TEST_ORCA_SCRIPT
+  const savedLog = process.env.FAKE_ORCA_LOG
+  process.env.MY_WORKBENCH_TEST_ORCA_BIN = env.MY_WORKBENCH_TEST_ORCA_BIN
+  process.env.MY_WORKBENCH_TEST_ORCA_SCRIPT = env.MY_WORKBENCH_TEST_ORCA_SCRIPT
+  process.env.FAKE_ORCA_LOG = env.FAKE_ORCA_LOG
+  let launch
+  try {
+    launch = await core.launchOrchestrator({
+      environment: '192.168.84.129',
+      worktree: 'path:/home/dev/app',
+      root: orcaHome,
+      cwd: project,
+    })
+  } finally {
+    if (savedOrcaBin === undefined) delete process.env.MY_WORKBENCH_TEST_ORCA_BIN
+    else process.env.MY_WORKBENCH_TEST_ORCA_BIN = savedOrcaBin
+    if (savedOrcaScript === undefined) delete process.env.MY_WORKBENCH_TEST_ORCA_SCRIPT
+    else process.env.MY_WORKBENCH_TEST_ORCA_SCRIPT = savedOrcaScript
+    if (savedLog === undefined) delete process.env.FAKE_ORCA_LOG
+    else process.env.FAKE_ORCA_LOG = savedLog
+  }
+  assert.equal(launch.ok, true)
+  const updatedCalls = readFileSync(logFile, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+  const launchCall = updatedCalls.findLast((c) => c.args[0] === 'agent' && c.args[1] === 'launch')
+  assert.ok(launchCall)
+  assert.ok(launchCall.args.includes('--environment'))
+  assert.ok(launchCall.args.includes('192.168.84.129'))
+  const promptText = launchCall.args[launchCall.args.indexOf('--prompt') + 1]
+  assert.match(promptText, /~\/\.my-workbench\/orca\/orchestrator\.md/)
+  assert.doesNotMatch(promptText, /[A-Za-z]:\\/)
 })

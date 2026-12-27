@@ -30,6 +30,8 @@ Usage
   node orca-dispatch.mjs send --to <addr> --subject <text> (--body <text> | --body-file <path>) [options]
   node orca-dispatch.mjs status <worker-list|task-list|worker-show|worker-read|dispatch-show|inbox|run-current> [options]
   node orca-dispatch.mjs cooldown <list|mark|clear> [options]
+  node orca-dispatch.mjs sync-remote (--environment <name|id> [--worktree <selector>] | --ssh <target> [--port <n>])
+  node orca-dispatch.mjs sync-status [--root <dir>]
 
 Dispatch options
   --role <name>          Specialist role (${core.SPECIALIST_ROLES.join(", ")})
@@ -249,6 +251,44 @@ async function main() {
     } else {
       throw new Error(`Unknown cooldown action: ${sub}`);
     }
+    return;
+  }
+
+  if (cmd === "sync-remote") {
+    let environment;
+    let worktree;
+    let sshTarget;
+    let port;
+    for (let i = 0; i < rest.length; i++) {
+      const arg = rest[i];
+      switch (arg) {
+        case "--environment": environment = takeValue(rest, i++, arg); break;
+        case "--worktree": worktree = takeValue(rest, i++, arg); break;
+        case "--ssh": sshTarget = takeValue(rest, i++, arg); break;
+        case "--port": port = takeValue(rest, i++, arg); break;
+        case "--root": rootOverride = takeValue(rest, i++, arg); break;
+        default: throw new Error(`Unknown option for sync-remote: ${arg}`);
+      }
+    }
+    if (Boolean(environment) === Boolean(sshTarget)) {
+      throw new Error("sync-remote requires exactly one of --environment <name|id> or --ssh <target>.");
+    }
+    const root = core.orcaRoot(rootOverride);
+    const result = environment
+      ? await core.syncToOrcaEnvironment({ environment, worktree, root })
+      : await core.syncToSshTarget({ target: sshTarget, port, root });
+    console.log(JSON.stringify(result, null, 2));
+    if (!result.ok) process.exitCode = 1;
+    return;
+  }
+
+  if (cmd === "sync-status") {
+    for (let i = 0; i < rest.length; i++) {
+      if (rest[i] === "--root") rootOverride = takeValue(rest, i++, "--root");
+      else throw new Error(`Unknown option for sync-status: ${rest[i]}`);
+    }
+    const root = core.orcaRoot(rootOverride);
+    console.log(JSON.stringify({ root, ...core.readSyncState(root) }, null, 2));
     return;
   }
 

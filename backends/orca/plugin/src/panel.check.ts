@@ -71,12 +71,60 @@ const CONFIGURED_FIXTURE = {
   }
 }
 
+const REMOTE_ENV = {
+  id: 'env-ssh-1',
+  name: '192.168.84.129',
+  platform: 'linux',
+  runtimeId: 'rt-1',
+  sshTargetId: 'ssh-1',
+  connectionDependency: 'ssh-tunnel',
+  lastSync: {
+    key: 'env:env-ssh-1',
+    label: '192.168.84.129',
+    mode: 'environment' as const,
+    syncedAt: 1798370000000,
+    fileCount: 19,
+    version: '0.14.0',
+    remoteHome: '/home/dev',
+    remoteOrcaRoot: '/home/dev/.my-workbench/orca',
+    ok: true,
+    error: null
+  }
+}
+
+const LOCAL_FIXTURE = {
+  ...CONFIGURED_FIXTURE,
+  remoteEnvironments: [REMOTE_ENV]
+}
+
+const REMOTE_FIXTURE = {
+  ...CONFIGURED_FIXTURE,
+  remoteEnvironments: [REMOTE_ENV],
+  workspace: {
+    mode: 'remote' as const,
+    workspaceId: 'ws-remote-1',
+    displayName: 'app-remote',
+    hostId: 'runtime:rt-1',
+    environmentId: 'env-ssh-1',
+    environmentName: '192.168.84.129',
+    worktreeSelector: 'path:/home/dev/app',
+    remoteInstalledAgents: ['codex']
+  }
+}
+
 export default defineCheck({
   listView: {
-    storage: { __testFixture: CONFIGURED_FIXTURE }
+    storage: { __testFixture: LOCAL_FIXTURE }
   },
   detailView: {
-    storage: { __testFixture: CONFIGURED_FIXTURE },
+    storage: { __testFixture: LOCAL_FIXTURE },
+    persisted: { plugin: { selectedRole: 'ui' } }
+  },
+  remoteListView: {
+    storage: { __testFixture: REMOTE_FIXTURE }
+  },
+  remoteDetailView: {
+    storage: { __testFixture: REMOTE_FIXTURE },
     persisted: { plugin: { selectedRole: 'ui' } }
   }
 })

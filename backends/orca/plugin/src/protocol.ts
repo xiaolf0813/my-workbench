@@ -45,6 +45,40 @@ export interface CooldownEntry {
   expiresAt: number
 }
 
+export interface SyncRecord {
+  key: string
+  label: string
+  mode: 'environment' | 'ssh'
+  syncedAt: number
+  fileCount: number
+  version: string | null
+  remoteHome: string | null
+  remoteOrcaRoot: string | null
+  ok: boolean
+  error: string | null
+}
+
+export interface RemoteEnvironmentInfo {
+  id: string
+  name: string
+  platform: string | null
+  runtimeId: string | null
+  sshTargetId: string | null
+  connectionDependency: string | null
+  lastSync: SyncRecord | null
+}
+
+export interface WorkspaceContextInfo {
+  mode: 'local' | 'remote'
+  workspaceId: string | null
+  displayName: string | null
+  hostId: string | null
+  environmentId: string | null
+  environmentName: string | null
+  worktreeSelector: string | null
+  remoteInstalledAgents: string[] | null
+}
+
 export interface WorkbenchState {
   root: string
   cooldownHours: number
@@ -55,6 +89,22 @@ export interface WorkbenchState {
   modelErrorsByAgent: Record<string, string>
   catalogError: string | null
   policyPresent: boolean
+  workspace: WorkspaceContextInfo
+  remoteEnvironments: RemoteEnvironmentInfo[]
+}
+
+export interface SyncRemoteResult {
+  ok: boolean
+  mode: 'environment' | 'ssh'
+  environment: string | null
+  label: string
+  worktree: string | null
+  fileCount: number
+  version: string | null
+  remoteHome: string | null
+  remoteOrcaRoot: string | null
+  syncedAt: number
+  error: string | null
 }
 
 export interface LaunchOrchestratorResult {
@@ -101,6 +151,10 @@ declare module 'orca' {
       input: { role: RoleName }
       output: RolePromptResult
     }
+    'workbench.syncRemote': {
+      input: { environmentId: string; worktreeSelector?: string }
+      output: SyncRemoteResult
+    }
   }
   interface PluginPanelEvents {
     'workbench.rolesChanged': {
@@ -108,6 +162,9 @@ declare module 'orca' {
     }
     'workbench.cooldownsChanged': {
       cooldowns: Record<string, CooldownEntry>
+    }
+    'workbench.syncChanged': {
+      remoteEnvironments: RemoteEnvironmentInfo[]
     }
   }
 }

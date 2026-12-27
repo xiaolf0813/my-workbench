@@ -93,3 +93,73 @@ test('worker rejects effort without model on any fallback candidate', async () =
   )
   await worker.deactivate()
 })
+
+test('worker blocks edits on remote workspace, syncs local config, and launches on remote', async () => {
+  const host = mockHost({
+    capabilities: ['storage:own', 'workspace:read'],
+    storage: {
+      __testFixture: {
+        root: '~/.my-workbench/orca',
+        policyPresent: true,
+        installedAgents: [{ id: 'codex', name: 'Codex', isDefault: true }],
+        workspace: {
+          mode: 'remote',
+          workspaceId: 'ws-remote-1',
+          displayName: 'app-remote',
+          hostId: 'runtime:rt-1',
+          environmentId: 'env-1',
+          environmentName: '192.168.84.129',
+          worktreeSelector: 'path:/home/dev/app',
+          remoteInstalledAgents: ['codex']
+        },
+        remoteEnvironments: [
+          {
+            id: 'env-1',
+            name: '192.168.84.129',
+            platform: 'linux',
+            runtimeId: 'rt-1',
+            sshTargetId: 'ssh-1',
+            connectionDependency: 'ssh-tunnel',
+            lastSync: null
+          }
+        ]
+      }
+    }
+  })
+
+  const worker = await mountWorker(main, { host })
+  const initial = await worker.request('workbench.load')
+  assert.equal(initial.workspace.mode, 'remote')
+  assert.equal(initial.remoteEnvironments[0].lastSync, null)
+
+  await assert.rejects(
+    worker.request('workbench.saveRole', {
+      role: 'developer',
+      config: { candidates: [{ agent: 'codex', model: '', effort: '' }] }
+    }),
+    /read-only/
+  )
+
+  await assert.rejects(
+    worker.request('workbench.resetRole', { role: 'developer' }),
+    /read-only/
+  )
+
+  const syncRes = await worker.request('workbench.syncRemote', {
+    environmentId: 'env-1',
+    worktreeSelector: 'path:/home/dev/app'
+  })
+  assert.equal(syncRes.ok, true)
+  assert.equal(syncRes.fileCount, 19)
+  assert.equal(worker.posts.some((p) => p.event === 'workbench.syncChanged'), true)
+
+  const after = await worker.request('workbench.load')
+  assert.equal(after.remoteEnvironments[0].lastSync?.ok, true)
+
+  const launched = await worker.request('workbench.launchOrchestrator', {})
+  assert.equal(launched.ok, true)
+  assert.equal(launched.worktree, 'path:/home/dev/app')
+
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
