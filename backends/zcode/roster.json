@@ -1,9 +1,9 @@
 {
   "agents": {
-    "designer": {
-      "description": "Use when: New visual decisions require a mockup and spec. Do NOT use when: Following an existing pattern or implementing app code.",
+    "ui": {
+      "description": "Use when: New visual decisions need a mockup and spec, or approved UI designs need presentation implementation. Do NOT use when: Mechanical updates following an existing pattern, business logic, backend, tests or screen capture.",
       "frontmatter": [
-        "name: designer",
+        "name: ui",
         "@description",
         "model: inherit",
         "injectAgentsMd: false",
@@ -41,7 +41,7 @@
       ]
     },
     "developer": {
-      "description": "Use when: Scoped implementation, ordinary debugging or repair with settled requirements. Do NOT use when: Unresolved design or architecture, independent acceptance.",
+      "description": "Use when: Scoped logic, state/API wiring, backend, tooling, tests, debugging or pattern-following UI updates. Do NOT use when: Unresolved visual design, design-to-UI presentation implementation, architecture approval or independent acceptance.",
       "frontmatter": [
         "name: developer",
         "@description",

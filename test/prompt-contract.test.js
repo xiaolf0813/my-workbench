@@ -12,7 +12,7 @@ const routes = new Map(policy.split('\n')
     return [role, { include, exclude }];
   }));
 
-for (const backend of ['claude', 'codex', 'opencode', 'zcode']) {
+for (const backend of ['claude', 'codex', 'opencode', 'zcode', 'orca']) {
   test(backend + ' native routing matches both sides of every policy route', () => {
     const { agents } = JSON.parse(read('backends/' + backend + '/roster.json'));
     assert.deepEqual(Object.keys(agents).sort(), [...routes.keys()].sort());
@@ -29,9 +29,17 @@ test('visual owns both modes and defaults to read-only analysis', () => {
   assert.match(visual, /Analyze \(default\).*No shell, writes or live capture/);
   assert.match(visual, /Capture .*explicit request.*surface, state and timing/);
   for (const role of routes.keys()) {
-    assert.doesNotMatch(read('agents/prompts/' + role + '.md'), /\b(observer|spotter)\b/i, role);
+    assert.doesNotMatch(read('agents/prompts/' + role + '.md'), /\b(observer|spotter|designer)\b/i, role);
   }
-  assert.doesNotMatch(read('agents/disciplines.md'), /\b(observer|spotter)\b/i);
+  assert.doesNotMatch(read('agents/disciplines.md'), /\b(observer|spotter|designer)\b/i);
+});
+
+test('ui owns both modes, defaults to design, and forbids self-switching', () => {
+  const ui = read('agents/prompts/ui.md');
+  assert.ok(routes.has('ui'));
+  assert.match(ui, /Design \(default\).*design directory.*read-only/i);
+  assert.match(ui, /Implement.*explicit `Mode: Implement`/);
+  assert.match(ui, /Never switch modes on your own/);
 });
 
 test('the shared handoff defines both messages and replaces role-specific XML reports', () => {

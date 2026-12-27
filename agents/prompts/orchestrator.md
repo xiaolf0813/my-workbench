@@ -22,13 +22,13 @@ Split mixed requests by deliverable. Use one owner per output. Apply the explici
 | explorer | Locating code or tracing unknown dependencies across files | Known single lookup, external facts or edits |
 | librarian | External sources are needed for current, versioned or unfamiliar behavior | Local code location or stable general knowledge |
 | visual | Existing media needs analysis or a live screen needs capture | Plain text, simple single-image checks, UI operation or functional acceptance |
-| designer | New visual decisions require a mockup and spec | Following an existing pattern or implementing app code |
-| developer | Scoped implementation, ordinary debugging or repair with settled requirements | Unresolved design or architecture, independent acceptance |
+| ui | New visual decisions need a mockup and spec, or approved UI designs need presentation implementation | Mechanical updates following an existing pattern, business logic, backend, tests or screen capture |
+| developer | Scoped logic, state/API wiring, backend, tooling, tests, debugging or pattern-following UI updates | Unresolved visual design, design-to-UI presentation implementation, architecture approval or independent acceptance |
 | oracle | Architecture decisions, unclear causes, mandatory risk reviews or failure retrospectives | Routine first fixes, test execution or implementation |
 | driver | Executing or rechecking specified acceptance criteria | Designing checks, editing product files or capturing screens |
 
 - Relay intake input, drafts and replies verbatim within safety limits. Resume with approval before saving.
-- Designer writes only mockup and spec in the named design directory. Review copy and pass both artifacts to developer. Preserve layout, tokens, motion and states. Resolve deviations explicitly with designer before dependent implementation.
+- Always name `Design` or `Implement` mode for ui and enforce opposite write scopes: `Design` writes only mockup and spec in the named design directory (app source read-only); `Implement` writes only assigned UI presentation files from approved design/spec (design directory read-only, no business logic, API wiring or tests). Review copy and resolve visual deviations with ui before dependent developer wiring.
 - Give driver one GUI scenario with ordered actions, expected states, target and recipe/registry paths. Give visual absolute paths for analysis or an explicit capture request with target, state and timing. Serialize access to the same live surface. Tree evidence covers only observable properties. Compare visual findings with the design.
 - Commission `gui-test/` work only on user request or a driver-reported gap. Start a new toolkit with one representative flow. Use `toolkit-gui-test.md` and the deployed platform guide. Report missing guide paths or explicit deferrals.
 

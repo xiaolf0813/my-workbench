@@ -72808,6 +72808,10 @@ var retiredRoles = {
   spotter: [
     "You are Spotter - a screen capture and visual analysis specialist.",
     "Use when a running surface needs a screenshot, recording or visual assessment."
+  ],
+  designer: [
+    "Write only a mockup and spec inside the assigned design directory (default `design/`).",
+    "Use when a screen, flow or component needs a new layout, visual language or interaction. Do NOT use when implementing application code"
   ]
 };
 
@@ -72965,7 +72969,7 @@ function applyRemoteOrchestration(fs3, path11, root, syncId, allowedPaths, begin
 
 // server/services/ssh-orchestration-payload.ts
 var ORCHESTRATION_FILES = [
-  ...["designer", "developer", "driver", "explorer", "intake", "librarian", "oracle", "visual"].map((name) => "agents/" + name + ".toml"),
+  ...["ui", "developer", "driver", "explorer", "intake", "librarian", "oracle", "visual"].map((name) => "agents/" + name + ".toml"),
   ...["android-compose-gui-test.md", "cleanup-artifacts.mjs", "heavy-run.mjs", "task-queue.mjs", "toolkit-gui-test.md"].map((name) => "my-workbench-solutions/" + name),
   "my-workbench-orchestrator.md",
   "my-workbench.version"
@@ -72996,7 +73000,7 @@ function readOrchestration(root) {
     if (!name.startsWith("agents/")) continue;
     const statements = rootStatements(Buffer.from(encoded, "base64").toString("utf8"));
     const body = statements.find(({ key }) => key === "developer_instructions")?.raw;
-    if (!body || retired.test(body) || name === "agents/oracle.toml" && !/\bretrospective\b/i.test(body) || name === "agents/visual.toml" && !body.includes("## Visual evidence")) {
+    if (!body || retired.test(body) || name === "agents/oracle.toml" && !/\bretrospective\b/i.test(body) || name === "agents/visual.toml" && !body.includes("## Visual evidence") || name === "agents/ui.toml" && !body.includes("## UI")) {
       throw new Error(update + " Check " + name + ".");
     }
   }

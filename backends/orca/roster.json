@@ -1,0 +1,40 @@
+{
+  "agents": {
+    "ui": {
+      "description": "Use when: New visual decisions need a mockup and spec, or approved UI designs need presentation implementation. Do NOT use when: Mechanical updates following an existing pattern, business logic, backend, tests or screen capture.",
+      "frontmatter": null
+    },
+    "developer": {
+      "description": "Use when: Scoped logic, state/API wiring, backend, tooling, tests, debugging or pattern-following UI updates. Do NOT use when: Unresolved visual design, design-to-UI presentation implementation, architecture approval or independent acceptance.",
+      "frontmatter": null
+    },
+    "driver": {
+      "description": "Use when: Executing or rechecking specified acceptance criteria. Do NOT use when: Designing checks, editing product files or capturing screens.",
+      "frontmatter": null
+    },
+    "explorer": {
+      "description": "Use when: Locating code or tracing unknown dependencies across files. Do NOT use when: Known single lookup, external facts or edits.",
+      "frontmatter": null
+    },
+    "intake": {
+      "description": "Use when: User explicitly invokes intake or requests organizing input into queued tasks. Do NOT use when: Internal planning, task execution or unapproved saves.",
+      "frontmatter": null
+    },
+    "librarian": {
+      "description": "Use when: External sources are needed for current, versioned or unfamiliar behavior. Do NOT use when: Local code location or stable general knowledge.",
+      "frontmatter": null
+    },
+    "oracle": {
+      "description": "Strategic technical advisor. Use when: Architecture decisions, unclear causes, mandatory risk reviews or failure retrospectives. Do NOT use when: Routine first fixes, test execution or implementation.",
+      "frontmatter": null
+    },
+    "orchestrator": {
+      "description": "Use when: Direct answers, known-path lookups, decisions, integration or an exact local correction with an immediate check. Do NOT use when: A required specialist or independent check would be bypassed.",
+      "frontmatter": null
+    },
+    "visual": {
+      "description": "Visual analysis specialist. Use when: Existing media needs analysis or a live screen needs capture. Do NOT use when: Plain text, simple single-image checks, UI operation or functional acceptance.",
+      "frontmatter": null
+    }
+  }
+}

@@ -209,6 +209,22 @@ test('Codex merges visual roles without mixing pins or inheriting old permission
   }
 });
 
+test('Codex migrates legacy designer settings to ui and archives designer.toml', t => {
+  const f = fixture(t);
+  const dir = join(f.config, 'agents');
+  mkdirSync(dir, { recursive: true });
+  const legacy = 'name = "designer"\nmodel = "ui-pro"\nmodel_reasoning_effort = "high"\ndeveloper_instructions = "Write only a mockup and spec inside the assigned design directory (default `design/`).\\n## Disciplines"';
+  writeFileSync(join(dir, 'designer.toml'), legacy);
+  f.run('--codex', '--force');
+  const ui = readFileSync(join(dir, 'ui.toml'), 'utf8');
+  assert.match(ui, /^model = "ui-pro"$/m);
+  assert.match(ui, /^model_reasoning_effort = "high"$/m);
+  assert.ok(!existsSync(join(dir, 'designer.toml')));
+  const backups = join(f.config, 'my-workbench-agent-backups');
+  const archived = readdirSync(backups).find(file => file.startsWith('designer-'));
+  assert.equal(readFileSync(join(backups, archived), 'utf8'), legacy);
+});
+
 test('Codex retires an installed legacy fixer after a successful deployment', t => {
   const f = fixture(t);
   f.run('--codex');

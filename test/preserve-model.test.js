@@ -73,6 +73,26 @@ test('visual uses the first explicit legacy model and keeps custom roles intact'
   }
 })
 
+test('legacy designer model settings migrate to ui and archive on force', t => {
+  const { run, homeFile } = projectFixture(t)
+  for (const [target, dir] of [['claude', '.claude'], ['opencode', '.config/opencode'], ['zcode', '.zcode']]) {
+    const agents = homeFile(dir, 'agents')
+    mkdirSync(agents, { recursive: true })
+    const legacy = '---\nmodel: ui-pro\n' + (target === 'zcode' ? 'thoughtLevel: high\n' : target === 'claude' ? 'effort: high\n' : '') + '---\nWrite only a mockup and spec inside the assigned design directory (default `design/`).\n## Disciplines'
+    writeFileSync(join(agents, 'designer.md'), legacy)
+    const result = run(['--' + target, '--force'])
+    assert.equal(result.status, 0, result.stderr)
+    const ui = readFileSync(join(agents, 'ui.md'), 'utf8')
+    assert.match(ui, /^model: ui-pro$/m)
+    if (target === 'zcode') assert.match(ui, /^thoughtLevel: high$/m)
+    if (target === 'claude') assert.match(ui, /^effort: high$/m)
+    assert.ok(!existsSync(join(agents, 'designer.md')))
+    const backups = homeFile(dir, 'my-workbench-agent-backups')
+    const backup = readdirSync(backups).find(file => file.startsWith('designer-'))
+    assert.equal(readFileSync(join(backups, backup), 'utf8'), legacy)
+  }
+})
+
 test('visual migration refuses to archive roles through a redirected directory', t => {
   const { run, homeFile } = projectFixture(t)
   mkdirSync(homeFile('.claude', 'agents'), { recursive: true })

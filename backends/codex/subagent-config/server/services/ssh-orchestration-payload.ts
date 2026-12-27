@@ -6,7 +6,7 @@ import { rootStatements } from "../infrastructure/root-statements.js";
 import { applyRemoteOrchestration, MANAGED_BLOCK_BEGIN, MANAGED_BLOCK_END } from "./ssh-orchestration-apply.js";
 
 const ORCHESTRATION_FILES = [
-  ...["designer", "developer", "driver", "explorer", "intake", "librarian", "oracle", "visual"]
+  ...["ui", "developer", "driver", "explorer", "intake", "librarian", "oracle", "visual"]
     .map((name) => "agents/" + name + ".toml"),
   ...["android-compose-gui-test.md", "cleanup-artifacts.mjs", "heavy-run.mjs", "task-queue.mjs", "toolkit-gui-test.md"]
     .map((name) => "my-workbench-solutions/" + name),
@@ -44,7 +44,8 @@ export function readOrchestration(root: string) {
     const body = statements.find(({ key }) => key === "developer_instructions")?.raw;
     if (!body || retired.test(body) ||
         (name === "agents/oracle.toml" && !/\bretrospective\b/i.test(body)) ||
-        (name === "agents/visual.toml" && !body.includes("## Visual evidence"))) {
+        (name === "agents/visual.toml" && !body.includes("## Visual evidence")) ||
+        (name === "agents/ui.toml" && !body.includes("## UI"))) {
       throw new Error(update + " Check " + name + ".");
     }
   }

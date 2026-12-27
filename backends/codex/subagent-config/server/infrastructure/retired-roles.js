@@ -12,4 +12,8 @@ export const retiredRoles = {
     "You are Spotter - a screen capture and visual analysis specialist.",
     "Use when a running surface needs a screenshot, recording or visual assessment.",
   ],
+  designer: [
+    "Write only a mockup and spec inside the assigned design directory (default `design/`).",
+    "Use when a screen, flow or component needs a new layout, visual language or interaction. Do NOT use when implementing application code",
+  ],
 };

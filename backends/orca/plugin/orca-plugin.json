@@ -1,0 +1,41 @@
+{
+  "manifestVersion": 2,
+  "id": "my-workbench-orca",
+  "name": "MyWorkbench",
+  "version": "0.1.0",
+  "description": "Configure per-role CLI, model and effort routing for MyWorkbench multi-agent orchestration in Orca, and expose the workbench MCP dispatch tools.",
+  "engines": {
+    "orca": ">=1.4.276"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "workbench-roles",
+        "title": "MyWorkbench",
+        "icon": "layers",
+        "entry": "src/panel.tsx",
+        "ui": "components"
+      }
+    ],
+    "mcpServers": [
+      {
+        "name": "my-workbench-orca",
+        "command": "node",
+        "args": [
+          "mcp/server.mjs"
+        ]
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "storage:own"
+    },
+    {
+      "kind": "workspace:read"
+    }
+  ]
+}
