@@ -676,4 +676,118 @@ test('remote sync builds POSIX payload and syncs via Orca environment and direct
   const promptText = launchCall.args[launchCall.args.indexOf('--prompt') + 1]
   assert.match(promptText, /~\/\.my-workbench\/orca\/orchestrator\.md/)
   assert.doesNotMatch(promptText, /[A-Za-z]:\\/)
+
+  // Verify isRuntimeUnavailableError helper detects Orca startup race accurately
+  assert.equal(
+    core.isRuntimeUnavailableError({ json: { ok: false, error: { code: 'runtime_unavailable' } }, stderr: '', stdout: '' }),
+    true,
+  )
+  assert.equal(
+    core.isRuntimeUnavailableError({
+      json: null,
+      stderr: '',
+      stdout: 'Could not read Orca runtime metadata at C:\\Users\\test\\AppData\\Roaming\\orca\\orca-runtime.json.',
+    }),
+    true,
+  )
+  assert.equal(
+    core.isRuntimeUnavailableError(new Error('Failed to query installed Orca agents: {"error":{"code":"runtime_unavailable"}}')),
+    true,
+  )
+  assert.equal(core.isRuntimeUnavailableError('Could not read Orca runtime metadata at /tmp/orca-runtime.json.'), true)
+  assert.equal(core.isRuntimeUnavailableError(new Error('some other failure')), false)
+  assert.equal(core.isRuntimeUnavailableError({ json: { ok: false, error: { code: 'invalid_params' } }, stderr: '', stdout: '' }), false)
+  assert.equal(core.isRuntimeUnavailableError(null), false)
+})
+
+test('queryAgentModels enriches local opencode effortsKnown=false models from opencode api model.list', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'my-workbench-orca-opencode-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const fakeOrca = join(root, 'fake-orca.mjs')
+  const fakeOpencode = join(root, 'fake-opencode.mjs')
+
+  writeFileSync(
+    fakeOrca,
+    `console.log(JSON.stringify({
+  ok: true,
+  result: [
+    {
+      agent: 'opencode',
+      models: [
+        { id: 'zhipuai-coding-plan/glm-5.3', label: 'Zhipu AI Coding Plan / GLM-5.3', efforts: [], effortsKnown: false },
+        { id: 'alibaba-token-plan-cn/glm-5.1', label: 'Alibaba Token Plan (China) / GLM-5.1', efforts: [], effortsKnown: false },
+        { id: 'opencode/big-pickle', label: 'OpenCode / Big Pickle', efforts: [], effortsKnown: false },
+        { id: 'zhipuai-coding-plan/glm-5.3-flash', label: 'Zhipu AI Coding Plan / GLM-5.3-Flash', efforts: [{ value: 'low', label: 'Low' }] },
+        { id: 'unlisted/model', label: 'Unlisted', efforts: [], effortsKnown: false }
+      ]
+    }
+  ]
+}))
+`,
+    'utf8',
+  )
+
+  writeFileSync(
+    fakeOpencode,
+    `console.log(JSON.stringify({
+  data: [
+    { providerID: 'zhipuai-coding-plan', id: 'glm-5.3', variants: [{ id: 'low' }, { id: 'high' }, { id: 'max' }] },
+    { providerID: 'alibaba-token-plan-cn', id: 'glm-5.1', variants: [{ id: 'none' }, { id: 'thinking' }] },
+    { providerID: 'opencode', id: 'big-pickle', variants: [] }
+  ]
+}))
+`,
+    'utf8',
+  )
+
+  const coreUrl = pathToFileURL(join(repo, 'backends', 'orca', 'plugin', 'mcp', 'orca-core.mjs')).href
+  const core = await import(coreUrl)
+
+  const envKeys = [
+    'MY_WORKBENCH_TEST_ORCA_BIN',
+    'MY_WORKBENCH_TEST_ORCA_SCRIPT',
+    'MY_WORKBENCH_TEST_OPENCODE_BIN',
+    'MY_WORKBENCH_TEST_OPENCODE_SCRIPT',
+  ]
+  const saved = Object.fromEntries(envKeys.map((k) => [k, process.env[k]]))
+  process.env.MY_WORKBENCH_TEST_ORCA_BIN = process.execPath
+  process.env.MY_WORKBENCH_TEST_ORCA_SCRIPT = fakeOrca
+  process.env.MY_WORKBENCH_TEST_OPENCODE_BIN = process.execPath
+  process.env.MY_WORKBENCH_TEST_OPENCODE_SCRIPT = fakeOpencode
+
+  try {
+    const localList = await core.queryAgentModels({ cwd: root })
+    const byId = Object.fromEntries(localList[0].models.map((m) => [m.id, m]))
+    assert.deepEqual(byId['zhipuai-coding-plan/glm-5.3'].efforts, [
+      { value: 'low', label: 'Low' },
+      { value: 'high', label: 'High' },
+      { value: 'max', label: 'Max' },
+    ])
+    assert.equal(byId['zhipuai-coding-plan/glm-5.3'].effortsKnown, true)
+
+    assert.deepEqual(byId['alibaba-token-plan-cn/glm-5.1'].efforts, [
+      { value: 'none', label: 'None' },
+    ])
+    assert.equal(byId['alibaba-token-plan-cn/glm-5.1'].effortsKnown, true)
+
+    assert.deepEqual(byId['opencode/big-pickle'].efforts, [])
+    assert.equal(byId['opencode/big-pickle'].effortsKnown, true)
+
+    assert.deepEqual(byId['zhipuai-coding-plan/glm-5.3-flash'].efforts, [
+      { value: 'low', label: 'Low' },
+    ])
+
+    assert.deepEqual(byId['unlisted/model'].efforts, [])
+    assert.equal(byId['unlisted/model'].effortsKnown, false)
+
+    const remoteList = await core.queryAgentModels({ cwd: root, environment: '192.168.84.129' })
+    const remoteById = Object.fromEntries(remoteList[0].models.map((m) => [m.id, m]))
+    assert.deepEqual(remoteById['zhipuai-coding-plan/glm-5.3'].efforts, [])
+    assert.equal(remoteById['zhipuai-coding-plan/glm-5.3'].effortsKnown, false)
+  } finally {
+    for (const k of envKeys) {
+      if (saved[k] === undefined) delete process.env[k]
+      else process.env[k] = saved[k]
+    }
+  }
 })

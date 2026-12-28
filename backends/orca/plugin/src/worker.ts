@@ -4,6 +4,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import {
   clearCandidateCooldown,
   defaultRolesConfig,
+  isRuntimeUnavailableError,
   launchOrchestrator,
   mergeRolesConfig,
   orcaRoot,
@@ -45,6 +46,7 @@ interface TestFixture {
   modelsByAgent?: Record<string, ModelOption[]>
   modelErrorsByAgent?: Record<string, string>
   catalogError?: string | null
+  catalogRetrying?: boolean
   policyPresent?: boolean
   prompts?: Partial<Record<RoleName, string>>
   workspace?: Partial<WorkspaceContextInfo>
@@ -84,7 +86,8 @@ function normalizeModelCatalog(rawList: unknown[]): {
                 value: String(e.value),
                 label: typeof e.label === 'string' && e.label.trim() ? e.label : String(e.value)
               }))
-          : []
+          : [],
+        ...(typeof m.effortsKnown === 'boolean' ? { effortsKnown: m.effortsKnown } : {})
       }))
   }
   return { modelsByAgent, modelErrorsByAgent }
@@ -199,15 +202,51 @@ async function resolveFocusedWorkspaceTarget(
   }
 }
 
+const MAX_RUNTIME_RETRY_ATTEMPTS = 15
+
+function retryDelayMs(): number {
+  const parsed = Number(process.env.MY_WORKBENCH_ORCA_RETRY_MS)
+  if (Number.isFinite(parsed) && parsed >= 10 && parsed <= 30000) return parsed
+  return 2000
+}
+
+let activeCleanup: (() => void) | null = null
+
+export function deactivate(): void {
+  activeCleanup?.()
+  activeCleanup = null
+}
+
 export default function activate(orca: OrcaWorkerApi): void {
+  activeCleanup?.()
+
   let cachedCatalog: CatalogCache | null = null
+  let disposed = false
+  let retryTimer: ReturnType<typeof setTimeout> | null = null
+  let retryAttempts = 0
+  let retryInFlight = false
+
+  function clearRetryTimer(): void {
+    if (retryTimer) {
+      clearTimeout(retryTimer)
+      retryTimer = null
+    }
+  }
+
+  activeCleanup = () => {
+    disposed = true
+    clearRetryTimer()
+  }
 
   async function loadCatalog(refresh: boolean): Promise<CatalogCache> {
     if (cachedCatalog && !refresh) return cachedCatalog
     try {
       const [rawAgents, rawModels] = await Promise.all([
         queryInstalledAgents(),
-        queryAgentModels().catch(() => [])
+        queryAgentModels().catch((err) => {
+          if (isRuntimeUnavailableError(err)) throw err
+          return []
+        })
       ])
       const installedAgents: InstalledAgentOption[] = rawAgents
         .filter((item): item is { id: string; name?: string; default?: boolean } => Boolean(item && typeof item.id === 'string'))
@@ -226,44 +265,22 @@ export default function activate(orca: OrcaWorkerApi): void {
       return cachedCatalog
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
-      cachedCatalog = {
+      cachedCatalog = null
+      return {
         installedAgents: [],
         modelsByAgent: {},
         modelErrorsByAgent: {},
         catalogError: message
       }
-      return cachedCatalog
     }
   }
 
-  orca.panels.handle('workbench.load', async (input): Promise<WorkbenchState> => {
-    const fixture = await readFixture(orca)
-    if (fixture) {
-      const merged = mergeRolesConfig({
-        version: 2,
-        cooldownHours: fixture.cooldownHours,
-        roles: fixture.roles ?? {}
-      })
-      return {
-        root: fixture.root ?? '~/.my-workbench/orca',
-        cooldownHours: merged.cooldownHours,
-        roles: merged.roles as Record<RoleName, RoleRouting>,
-        cooldowns: fixture.cooldowns ?? {},
-        installedAgents: fixture.installedAgents ?? [],
-        modelsByAgent: fixture.modelsByAgent ?? {},
-        modelErrorsByAgent: fixture.modelErrorsByAgent ?? {},
-        catalogError: fixture.catalogError ?? null,
-        policyPresent: fixture.policyPresent ?? true,
-        workspace: { ...localWorkspaceContext(), ...(fixture.workspace ?? {}) },
-        remoteEnvironments: fixture.remoteEnvironments ?? []
-      }
-    }
-
+  async function buildLiveState(refreshCatalog: boolean): Promise<WorkbenchState> {
     const root = orcaRoot()
     const config = readRolesConfig(root)
     const cooldowns = readCooldowns(root) as Record<string, CooldownEntry>
     const [catalog, rawEnvs] = await Promise.all([
-      loadCatalog(Boolean(input?.refreshCatalog)),
+      loadCatalog(refreshCatalog),
       queryRemoteEnvironments()
     ])
     const remoteEnvironments = attachSyncRecords(rawEnvs, root)
@@ -288,10 +305,84 @@ export default function activate(orca: OrcaWorkerApi): void {
       modelsByAgent: catalog.modelsByAgent,
       modelErrorsByAgent: catalog.modelErrorsByAgent,
       catalogError: catalog.catalogError,
+      catalogRetrying: false,
       policyPresent: existsSync(join(root, 'orchestrator.md')),
       workspace,
       remoteEnvironments
     }
+  }
+
+  function scheduleRuntimeRetry(): boolean {
+    if (disposed || retryAttempts >= MAX_RUNTIME_RETRY_ATTEMPTS) return false
+    if (retryTimer || retryInFlight) return true
+    retryTimer = setTimeout(() => {
+      retryTimer = null
+      if (disposed) return
+      retryInFlight = true
+      retryAttempts += 1
+      void (async () => {
+        let shouldReschedule = false
+        try {
+          const next = await buildLiveState(true)
+          if (disposed) return
+          if (next.catalogError && isRuntimeUnavailableError(next.catalogError)) {
+            if (retryAttempts < MAX_RUNTIME_RETRY_ATTEMPTS) {
+              shouldReschedule = true
+            } else {
+              orca.panels.post('workbench.stateChanged', { state: { ...next, catalogRetrying: false } })
+            }
+          } else {
+            retryAttempts = 0
+            clearRetryTimer()
+            orca.panels.post('workbench.stateChanged', { state: { ...next, catalogRetrying: false } })
+          }
+        } finally {
+          retryInFlight = false
+          if (shouldReschedule && !disposed) {
+            scheduleRuntimeRetry()
+          }
+        }
+      })()
+    }, retryDelayMs())
+    return true
+  }
+
+  orca.panels.handle('workbench.load', async (input): Promise<WorkbenchState> => {
+    const fixture = await readFixture(orca)
+    if (fixture) {
+      const merged = mergeRolesConfig({
+        version: 2,
+        cooldownHours: fixture.cooldownHours,
+        roles: fixture.roles ?? {}
+      })
+      return {
+        root: fixture.root ?? '~/.my-workbench/orca',
+        cooldownHours: merged.cooldownHours,
+        roles: merged.roles as Record<RoleName, RoleRouting>,
+        cooldowns: fixture.cooldowns ?? {},
+        installedAgents: fixture.installedAgents ?? [],
+        modelsByAgent: fixture.modelsByAgent ?? {},
+        modelErrorsByAgent: fixture.modelErrorsByAgent ?? {},
+        catalogError: fixture.catalogError ?? null,
+        catalogRetrying: fixture.catalogRetrying ?? false,
+        policyPresent: fixture.policyPresent ?? true,
+        workspace: { ...localWorkspaceContext(), ...(fixture.workspace ?? {}) },
+        remoteEnvironments: fixture.remoteEnvironments ?? []
+      }
+    }
+
+    if (input?.refreshCatalog) {
+      clearRetryTimer()
+      retryAttempts = 0
+    }
+    const state = await buildLiveState(Boolean(input?.refreshCatalog))
+    if (state.catalogError && isRuntimeUnavailableError(state.catalogError)) {
+      const retrying = scheduleRuntimeRetry()
+      return { ...state, catalogRetrying: retrying }
+    }
+    retryAttempts = 0
+    clearRetryTimer()
+    return { ...state, catalogRetrying: false }
   })
 
   orca.panels.handle('workbench.saveRole', async ({ role, config }) => {

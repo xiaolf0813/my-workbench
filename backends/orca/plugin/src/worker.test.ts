@@ -1,3 +1,6 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import * as main from './worker'
 
@@ -162,4 +165,150 @@ test('worker blocks edits on remote workspace, syncs local config, and launches 
 
   assert.deepEqual(worker.refusals, [])
   await worker.deactivate()
+})
+
+test('worker retries transient runtime_unavailable and does not cache failed catalog loads', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mw-orca-worker-'))
+  const scriptPath = join(dir, 'fake-orca.mjs')
+  const modeFile = join(dir, 'mode.txt')
+  const countFile = join(dir, 'count.txt')
+  const orcaHome = join(dir, 'orca-home')
+  writeFileSync(modeFile, 'runtime_once', 'utf8')
+  writeFileSync(countFile, '0', 'utf8')
+  writeFileSync(
+    scriptPath,
+    `import { readFileSync, writeFileSync } from 'node:fs'
+const args = process.argv.slice(2)
+const mode = readFileSync(process.env.FAKE_ORCA_MODE, 'utf8').trim()
+if (args[0] === 'agent' && args[1] === 'installed') {
+  const count = Number(readFileSync(process.env.FAKE_ORCA_COUNT, 'utf8').trim() || '0') + 1
+  writeFileSync(process.env.FAKE_ORCA_COUNT, String(count), 'utf8')
+  if (mode === 'runtime_once' && count === 1) {
+    console.log(JSON.stringify({
+      id: 'local',
+      ok: false,
+      error: {
+        code: 'runtime_unavailable',
+        message: 'Could not read Orca runtime metadata at C:\\\\Users\\\\test\\\\AppData\\\\Roaming\\\\orca\\\\orca-runtime.json.'
+      },
+      _meta: { runtimeId: null }
+    }))
+    process.exit(1)
+  }
+  if (mode === 'generic_fail') {
+    console.error('generic catalog boom')
+    process.exit(1)
+  }
+  console.log(JSON.stringify({
+    ok: true,
+    result: { agents: [{ id: 'codex', name: 'Codex', default: true }] }
+  }))
+  process.exit(0)
+}
+if (args[0] === 'agent' && args[1] === 'models') {
+  if (mode === 'runtime_once' && Number(readFileSync(process.env.FAKE_ORCA_COUNT, 'utf8').trim() || '0') <= 1) {
+    console.log(JSON.stringify({
+      id: 'local',
+      ok: false,
+      error: { code: 'runtime_unavailable', message: 'Could not read Orca runtime metadata.' }
+    }))
+    process.exit(1)
+  }
+  console.log(JSON.stringify({
+    ok: true,
+    result: [
+      {
+        agent: 'codex',
+        models: [{ id: 'gpt-6.3-astra', label: 'GPT-6.3-Astra', efforts: [{ value: 'medium', label: 'Medium' }] }]
+      }
+    ]
+  }))
+  process.exit(0)
+}
+if (args[0] === 'environment' && args[1] === 'list') {
+  console.log(JSON.stringify({
+    ok: true,
+    result: {
+      environments: [{ id: 'env-1', name: 'dev-host', hostPlatform: 'linux' }]
+    }
+  }))
+  process.exit(0)
+}
+console.log(JSON.stringify({ ok: true, result: {} }))
+`,
+    'utf8'
+  )
+
+  const envKeys = [
+    'MY_WORKBENCH_TEST_ORCA_BIN',
+    'MY_WORKBENCH_TEST_ORCA_SCRIPT',
+    'MY_WORKBENCH_ORCA_ROOT',
+    'MY_WORKBENCH_ORCA_RETRY_MS',
+    'FAKE_ORCA_MODE',
+    'FAKE_ORCA_COUNT'
+  ] as const
+  const saved: Record<string, string | undefined> = {}
+  for (const key of envKeys) saved[key] = process.env[key]
+  process.env.MY_WORKBENCH_TEST_ORCA_BIN = process.execPath
+  process.env.MY_WORKBENCH_TEST_ORCA_SCRIPT = scriptPath
+  process.env.MY_WORKBENCH_ORCA_ROOT = orcaHome
+  process.env.MY_WORKBENCH_ORCA_RETRY_MS = '30'
+  process.env.FAKE_ORCA_MODE = modeFile
+  process.env.FAKE_ORCA_COUNT = countFile
+
+  try {
+    // Phase 1: transient runtime_unavailable triggers auto-retry and pushes workbench.stateChanged
+    const host = mockHost({ capabilities: ['storage:own', 'workspace:read'] })
+    const worker = await mountWorker(main, { host })
+    const initial = await worker.request('workbench.load')
+    assert.equal(initial.catalogRetrying, true)
+    assert.equal(initial.installedAgents.length, 0)
+    assert.match(initial.catalogError ?? '', /runtime_unavailable/)
+
+    const deadline = Date.now() + 2000
+    let posted: { state: { catalogRetrying?: boolean; catalogError: string | null; installedAgents: unknown[]; modelsByAgent: Record<string, unknown[]>; remoteEnvironments: unknown[] } } | null = null
+    while (Date.now() < deadline) {
+      const hit = worker.posts.find((p) => p.event === 'workbench.stateChanged')
+      if (hit) {
+        posted = hit.payload as typeof posted
+        break
+      }
+      await new Promise((r) => setTimeout(r, 20))
+    }
+    assert.ok(posted, 'expected workbench.stateChanged event after retry')
+    assert.equal(posted.state.catalogRetrying, false)
+    assert.equal(posted.state.catalogError, null)
+    assert.equal(posted.state.installedAgents.length, 1)
+    assert.equal(posted.state.modelsByAgent.codex.length, 1)
+    assert.equal(posted.state.remoteEnvironments.length, 1)
+
+    const cached = await worker.request('workbench.load', { refreshCatalog: false })
+    assert.equal(cached.catalogRetrying, false)
+    assert.equal(cached.catalogError, null)
+    assert.equal(cached.installedAgents.length, 1)
+    await worker.deactivate()
+
+    // Phase 2: non-runtime failure is NOT cached and recovers on next load({ refreshCatalog: false })
+    writeFileSync(modeFile, 'generic_fail', 'utf8')
+    const worker2 = await mountWorker(main, { host: mockHost({ capabilities: ['storage:own', 'workspace:read'] }) })
+    const failed = await worker2.request('workbench.load')
+    assert.equal(failed.catalogRetrying, false)
+    assert.match(failed.catalogError ?? '', /generic catalog boom/)
+    assert.equal(failed.installedAgents.length, 0)
+
+    writeFileSync(modeFile, 'ok', 'utf8')
+    const countBefore = Number(readFileSync(countFile, 'utf8').trim())
+    const recovered = await worker2.request('workbench.load', { refreshCatalog: false })
+    assert.equal(recovered.catalogRetrying, false)
+    assert.equal(recovered.catalogError, null)
+    assert.equal(recovered.installedAgents.length, 1)
+    assert.ok(Number(readFileSync(countFile, 'utf8').trim()) > countBefore)
+    await worker2.deactivate()
+  } finally {
+    for (const key of envKeys) {
+      if (saved[key] === undefined) delete process.env[key]
+      else process.env[key] = saved[key]
+    }
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

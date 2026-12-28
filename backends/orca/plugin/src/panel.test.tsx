@@ -278,3 +278,156 @@ test('panel shows read-only remote mode with sync button and hides edit controls
   assert.deepEqual(view.refusals, [])
   await view.unmount()
 })
+
+test('panel shows waiting state during runtime_unavailable retry and recovers via retry or stateChanged event', async () => {
+  const state = makeState()
+  state.installedAgents = []
+  state.modelsByAgent = {}
+  state.catalogError = 'runtime_unavailable: Could not read Orca runtime metadata'
+  state.catalogRetrying = true
+
+  const loadCalls: Array<boolean> = []
+  const host = mockHost({
+    capabilities: ['storage:own', 'workspace:read'],
+    requests: {
+      'workbench.load': (input) => {
+        loadCalls.push(Boolean(input?.refreshCatalog))
+        if (input?.refreshCatalog) {
+          return {
+            ...state,
+            catalogError: 'boom: non-runtime failure',
+            catalogRetrying: false
+          }
+        }
+        return state
+      }
+    }
+  })
+
+  const view = await mount(panel, { host })
+  assert.equal(
+    view.findAll({ type: 'Callout' }).filter((n) => n.props?.title === 'Waiting for Orca runtime').length,
+    1
+  )
+  assert.equal(view.findAll({ type: 'Spinner' }).length, 1)
+  assert.equal(
+    view.findAll({ type: 'Callout' }).filter((n) => n.props?.title === 'CLI catalog unavailable').length,
+    0
+  )
+
+  await view.press({ text: 'Retry now' })
+  assert.deepEqual(loadCalls, [false, true])
+  assert.equal(
+    view.findAll({ type: 'Callout' }).filter((n) => n.props?.title === 'Waiting for Orca runtime').length,
+    0
+  )
+  assert.equal(
+    view.findAll({ type: 'Callout' }).filter((n) => n.props?.title === 'CLI catalog unavailable').length,
+    1
+  )
+  assert.equal(view.findAll({ text: 'Retry' }).length, 1)
+
+  const recovered: WorkbenchState = {
+    ...makeState(),
+    catalogError: null,
+    catalogRetrying: false
+  }
+  await view.post('workbench.stateChanged', { state: recovered })
+  assert.equal(
+    view.findAll({ type: 'Callout' }).filter((n) => n.props?.title === 'CLI catalog unavailable').length,
+    0
+  )
+  assert.equal(
+    view.findAll({ type: 'Callout' }).filter((n) => n.props?.title === 'Waiting for Orca runtime').length,
+    0
+  )
+
+  assert.deepEqual(view.errors, [])
+  assert.deepEqual(view.warnings, [])
+  assert.deepEqual(view.refusals, [])
+  await view.unmount()
+})
+
+test('panel enables Effort select for enriched and unknown OpenCode models and disables it when confirmed empty', async () => {
+  const state = makeState()
+  state.roles.developer = {
+    candidates: [{ agent: 'opencode', model: 'zhipuai-coding-plan/glm-5.3', effort: '' }]
+  }
+  state.modelsByAgent.opencode = [
+    {
+      id: 'zhipuai-coding-plan/glm-5.3',
+      label: 'Zhipu AI Coding Plan / GLM-5.3',
+      efforts: [
+        { value: 'low', label: 'Low' },
+        { value: 'high', label: 'High' },
+        { value: 'max', label: 'Max' }
+      ],
+      effortsKnown: true
+    },
+    {
+      id: 'opencode/big-pickle',
+      label: 'OpenCode / Big Pickle',
+      efforts: [],
+      effortsKnown: true
+    },
+    {
+      id: 'opencode/unprobed-model',
+      label: 'OpenCode / Unprobed',
+      efforts: [],
+      effortsKnown: false
+    }
+  ]
+
+  const host = mockHost({
+    capabilities: ['storage:own', 'workspace:read'],
+    requests: {
+      'workbench.load': () => state,
+      'workbench.saveRole': ({ role, config }) => {
+        state.roles[role] = config
+        return { roles: { ...state.roles } }
+      },
+      'workbench.readPrompt': ({ role }) => ({
+        role,
+        path: `~/.my-workbench/orca/roles/${role}.md`,
+        content: `# ${role}`,
+        error: null
+      })
+    }
+  })
+
+  const view = await mount(panel, { host })
+  const devItem = view.findAll({ type: 'ListItem' }).find((n) => n.props?.title === 'developer')
+  assert.ok(devItem, 'expected developer ListItem')
+  await view.press(devItem)
+
+  // 1) Enriched glm-5.3: enabled and saves max
+  let effortSelect = view.findAll({ label: 'Effort' })[0]
+  assert.equal(effortSelect.disabled, false)
+  await view.select(effortSelect, 'max')
+  assert.deepEqual(state.roles.developer.candidates[0], {
+    agent: 'opencode',
+    model: 'zhipuai-coding-plan/glm-5.3',
+    effort: 'max'
+  })
+
+  // 2) Confirmed empty big-pickle: disabled
+  await view.select(view.findAll({ label: 'Model' })[0], 'opencode/big-pickle')
+  effortSelect = view.findAll({ label: 'Effort' })[0]
+  assert.equal(effortSelect.disabled, true)
+
+  // 3) Unknown effortsKnown=false unprobed model: enabled via fallback list and saves high
+  await view.select(view.findAll({ label: 'Model' })[0], 'opencode/unprobed-model')
+  effortSelect = view.findAll({ label: 'Effort' })[0]
+  assert.equal(effortSelect.disabled, false)
+  await view.select(effortSelect, 'high')
+  assert.deepEqual(state.roles.developer.candidates[0], {
+    agent: 'opencode',
+    model: 'opencode/unprobed-model',
+    effort: 'high'
+  })
+
+  assert.deepEqual(view.errors, [])
+  assert.deepEqual(view.warnings, [])
+  assert.deepEqual(view.refusals, [])
+  await view.unmount()
+})

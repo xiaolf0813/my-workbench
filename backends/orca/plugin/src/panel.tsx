@@ -28,6 +28,7 @@ import {
 import type {
   CandidateConfig,
   CooldownEntry,
+  EffortOption,
   InstalledAgentOption,
   ModelOption,
   RemoteEnvironmentInfo,
@@ -372,12 +373,35 @@ function buildModelOptions(models: ModelOption[], current: string) {
   return options
 }
 
-function buildEffortOptions(models: ModelOption[], modelId: string, current: string) {
+const UNKNOWN_OPENCODE_FALLBACK_EFFORTS: EffortOption[] = [
+  { value: 'none', label: 'None' },
+  { value: 'minimal', label: 'Minimal' },
+  { value: 'low', label: 'Low' },
+  { value: 'medium', label: 'Medium' },
+  { value: 'high', label: 'High' },
+  { value: 'xhigh', label: 'XHigh' },
+  { value: 'max', label: 'Max' }
+]
+
+const UNKNOWN_GENERIC_FALLBACK_EFFORTS: EffortOption[] = [
+  { value: 'low', label: 'Low' },
+  { value: 'medium', label: 'Medium' },
+  { value: 'high', label: 'High' },
+  { value: 'max', label: 'Max' }
+]
+
+function buildEffortOptions(models: ModelOption[], modelId: string, current: string, agentId?: string) {
   const options = [{ value: DEFAULT_VALUE, label: 'Default' }]
   if (!modelId) return options
   const model = models.find((m) => m.id === modelId)
+  const sourceEfforts = model?.efforts?.length
+    ? model.efforts
+    : model && model.effortsKnown === false
+      ? (agentId === 'opencode' ? UNKNOWN_OPENCODE_FALLBACK_EFFORTS : UNKNOWN_GENERIC_FALLBACK_EFFORTS)
+      : []
   const seen = new Set<string>()
-  for (const e of model?.efforts ?? []) {
+  for (const e of sourceEfforts) {
+    if (seen.has(e.value)) continue
     seen.add(e.value)
     options.push({ value: e.value, label: e.label })
   }
@@ -450,6 +474,9 @@ export function setup(ctx: PanelContext): void {
       const prev = read(stateAtom)
       if (prev) set(stateAtom, { ...prev, remoteEnvironments })
     }),
+    plugin.on('workbench.stateChanged', ({ state }) => {
+      set(stateAtom, state)
+    }),
     on('workspace.changed', ({ context }) => {
       const nextId = context?.workspaceId ?? null
       if (lastWorkspaceId === undefined) {
@@ -468,6 +495,43 @@ export function setup(ctx: PanelContext): void {
   if (currentRole) {
     void loadRolePrompt(currentRole)
   }
+}
+
+function CatalogStatusCallout(state: WorkbenchState, loading: boolean) {
+  if (state.catalogRetrying) {
+    return (
+      <Callout tone="neutral" title="Waiting for Orca runtime" icon="info">
+        <Row justify="between" align="center" gap="xs">
+          <Box direction="row" gap="xs" align="center" grow minWidth={0}>
+            <Box shrink={false} align="center" justify="center">
+              <Spinner label="Waiting for Orca runtime" labelHidden />
+            </Box>
+            <Text size="xs">Orca is still starting up. Retrying automatically...</Text>
+          </Box>
+          <Box shrink={false}>
+            <Button size="xs" variant="outline" disabled={loading} onPress={() => void loadState(true)}>
+              Retry now
+            </Button>
+          </Box>
+        </Row>
+      </Callout>
+    )
+  }
+  if (state.catalogError) {
+    return (
+      <Callout tone="warning" title="CLI catalog unavailable" icon="warning">
+        <Stack gap="xs">
+          <Text size="xs">{state.catalogError}</Text>
+          <Row justify="end">
+            <Button size="xs" variant="outline" disabled={loading} onPress={() => void loadState(true)}>
+              Retry
+            </Button>
+          </Row>
+        </Stack>
+      </Callout>
+    )
+  }
+  return null
 }
 
 function RemoteModeBanner(state: WorkbenchState, syncingEnv: string | null) {
@@ -638,7 +702,7 @@ function RoleConfigSection(role: RoleName, state: WorkbenchState, savingRole: Ro
         const modelUnsupported = Boolean(resolvedAgent && !hasModelEntry && state.installedAgents.length > 0)
         const agentOptions = buildAgentOptions(state.installedAgents, cand.agent)
         const modelOptions = buildModelOptions(models, cand.model)
-        const effortOptions = buildEffortOptions(models, cand.model, cand.effort)
+        const effortOptions = buildEffortOptions(models, cand.model, cand.effort, resolvedAgent)
         const hasEfforts = effortOptions.length > 1
         const cd = cooldownForCandidate(cand, state.installedAgents, state.cooldowns)
 
@@ -882,6 +946,7 @@ export default function Panel() {
           ) : state ? (
             <>
               {isRemote ? RemoteModeBanner(state, syncingEnv) : null}
+              {CatalogStatusCallout(state, loading)}
               {isRemote ? ReadOnlyCandidatesSection(role, state) : RoleConfigSection(role, state, savingRole)}
               <Separator />
               {PromptSection(role, promptCache[role], promptLoading)}
@@ -958,11 +1023,7 @@ export default function Panel() {
 
           {isRemote ? RemoteModeBanner(state, syncingEnv) : null}
 
-          {state.catalogError ? (
-            <Callout tone="warning" title="CLI catalog unavailable" icon="warning">
-              <Text size="xs">{state.catalogError}</Text>
-            </Callout>
-          ) : null}
+          {CatalogStatusCallout(state, loading)}
 
           {activeCooldowns.length > 0 ? (
             <Callout tone="warning" title={`Cooldowns (${state.cooldownHours}h)`} icon="warning">

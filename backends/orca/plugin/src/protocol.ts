@@ -34,6 +34,7 @@ export interface ModelOption {
   id: string
   label: string
   efforts: EffortOption[]
+  effortsKnown?: boolean
 }
 
 export interface CooldownEntry {
@@ -88,6 +89,7 @@ export interface WorkbenchState {
   modelsByAgent: Record<string, ModelOption[]>
   modelErrorsByAgent: Record<string, string>
   catalogError: string | null
+  catalogRetrying?: boolean
   policyPresent: boolean
   workspace: WorkspaceContextInfo
   remoteEnvironments: RemoteEnvironmentInfo[]
@@ -165,6 +167,9 @@ declare module 'orca' {
     }
     'workbench.syncChanged': {
       remoteEnvironments: RemoteEnvironmentInfo[]
+    }
+    'workbench.stateChanged': {
+      state: WorkbenchState
     }
   }
 }

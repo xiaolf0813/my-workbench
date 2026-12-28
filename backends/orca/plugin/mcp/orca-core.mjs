@@ -386,6 +386,16 @@ function writeSpecFile(root, prefix, content) {
   return file;
 }
 
+export function isRuntimeUnavailableError(input) {
+  if (!input) return false;
+  if (typeof input === "object" && "json" in input) {
+    if (input.json?.error?.code === "runtime_unavailable") return true;
+    return /runtime_unavailable|Could not read Orca runtime metadata/i.test(`${input.stderr || ""}\n${input.stdout || ""}`);
+  }
+  const msg = input instanceof Error ? input.message : String(input);
+  return /runtime_unavailable|Could not read Orca runtime metadata/i.test(msg);
+}
+
 export async function queryInstalledAgents({ cwd = process.cwd(), environment, worktree } = {}) {
   const args = ["agent", "installed"];
   if (environment && String(environment).trim()) args.push("--environment", String(environment).trim());
@@ -399,6 +409,136 @@ export async function queryInstalledAgents({ cwd = process.cwd(), environment, w
   return Array.isArray(agents) ? agents : [];
 }
 
+const OPENCODE_ALLOWED_EFFORTS = new Set([
+  "none",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+  "default",
+]);
+
+const EFFORT_LABELS = {
+  none: "None",
+  off: "Off",
+  minimal: "Minimal",
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+  xhigh: "XHigh",
+  max: "Max",
+  default: "Default",
+};
+
+function formatEffortLabel(value) {
+  return EFFORT_LABELS[value] || (value.charAt(0).toUpperCase() + value.slice(1));
+}
+
+export async function queryOpencodeModelVariants({ cwd = process.cwd(), timeoutMs = 10000 } = {}) {
+  if (process.env.MY_WORKBENCH_TEST_ORCA_BIN && !process.env.MY_WORKBENCH_TEST_OPENCODE_BIN) {
+    return null;
+  }
+  let command;
+  let args;
+  if (process.env.MY_WORKBENCH_TEST_OPENCODE_BIN) {
+    command = process.env.MY_WORKBENCH_TEST_OPENCODE_BIN;
+    args = [
+      ...(process.env.MY_WORKBENCH_TEST_OPENCODE_SCRIPT ? [process.env.MY_WORKBENCH_TEST_OPENCODE_SCRIPT] : []),
+      "api",
+      "model.list",
+    ];
+  } else if (process.platform === "win32") {
+    command = "cmd.exe";
+    args = ["/d", "/s", "/c", "opencode api model.list"];
+  } else {
+    command = "opencode";
+    args = ["api", "model.list"];
+  }
+
+  return new Promise((resolvePromise) => {
+    let stdout = "";
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      resolvePromise(value);
+    };
+
+    let child;
+    try {
+      child = spawn(command, args, {
+        cwd,
+        stdio: ["ignore", "pipe", "pipe"],
+        windowsHide: true,
+      });
+    } catch {
+      finish(null);
+      return;
+    }
+
+    const timer = timeoutMs > 0
+      ? setTimeout(() => {
+          try {
+            child.kill();
+          } catch {
+            // ignore kill errors
+          }
+          finish(null);
+        }, timeoutMs)
+      : null;
+
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk;
+    });
+    child.stderr.on("data", () => {
+      // drain stderr
+    });
+    child.on("error", () => finish(null));
+    child.on("close", (code) => {
+      if (code !== 0) {
+        finish(null);
+        return;
+      }
+      let parsed;
+      try {
+        parsed = JSON.parse(stdout.trim());
+      } catch {
+        finish(null);
+        return;
+      }
+      const items = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.data) ? parsed.data : null;
+      if (!items) {
+        finish(null);
+        return;
+      }
+      const variantsByModel = {};
+      for (const m of items) {
+        if (!m || typeof m !== "object") continue;
+        const providerId = typeof m.providerID === "string" ? m.providerID.trim() : "";
+        const id = typeof m.id === "string" ? m.id.trim() : "";
+        const modelId = typeof m.modelID === "string" ? m.modelID.trim() : "";
+        const rawVariants = Array.isArray(m.variants) ? m.variants : [];
+        const seen = new Set();
+        const efforts = [];
+        for (const v of rawVariants) {
+          const val = typeof v === "string" ? v.trim() : typeof v?.id === "string" ? v.id.trim() : "";
+          if (!val || val === "default" || seen.has(val) || !OPENCODE_ALLOWED_EFFORTS.has(val)) continue;
+          seen.add(val);
+          efforts.push({ value: val, label: formatEffortLabel(val) });
+        }
+        if (providerId && id) variantsByModel[`${providerId}/${id}`] = efforts;
+        if (providerId && modelId && modelId !== id) variantsByModel[`${providerId}/${modelId}`] = efforts;
+        if (!providerId && id) variantsByModel[id] = efforts;
+      }
+      finish(variantsByModel);
+    });
+  });
+}
+
 export async function queryAgentModels({ cwd = process.cwd(), environment, worktree } = {}) {
   const args = ["agent", "models"];
   if (environment && String(environment).trim()) args.push("--environment", String(environment).trim());
@@ -408,8 +548,38 @@ export async function queryAgentModels({ cwd = process.cwd(), environment, workt
   if (!res.ok) {
     throw new Error(`Failed to query Orca agent models: ${res.stderr || res.stdout || `exit ${res.exitCode}`}`);
   }
-  const list = res.json?.result;
-  return Array.isArray(list) ? list : [];
+  const list = Array.isArray(res.json?.result) ? res.json.result : [];
+  const needsOpencodeEnrichment =
+    !environment &&
+    list.some(
+      (entry) =>
+        entry?.agent === "opencode" &&
+        Array.isArray(entry.models) &&
+        entry.models.some(
+          (m) => (!Array.isArray(m?.efforts) || m.efforts.length === 0) && m?.effortsKnown === false,
+        ),
+    );
+  if (!needsOpencodeEnrichment) return list;
+
+  const variantMap = await queryOpencodeModelVariants({ cwd });
+  if (!variantMap) return list;
+
+  return list.map((entry) => {
+    if (entry?.agent !== "opencode" || !Array.isArray(entry.models)) return entry;
+    return {
+      ...entry,
+      models: entry.models.map((m) => {
+        if (!m || typeof m !== "object") return m;
+        if (Array.isArray(m.efforts) && m.efforts.length > 0) return m;
+        if (typeof m.id !== "string" || !Object.prototype.hasOwnProperty.call(variantMap, m.id)) return m;
+        return {
+          ...m,
+          efforts: variantMap[m.id],
+          effortsKnown: true,
+        };
+      }),
+    };
+  });
 }
 
 export async function queryRemoteEnvironments({ cwd = process.cwd() } = {}) {
