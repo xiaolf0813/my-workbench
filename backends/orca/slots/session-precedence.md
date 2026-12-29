@@ -1,0 +1,1 @@
+This Orca policy overrides any CLI-native global orchestrator loader or policy (such as `~/.codex/AGENTS.md`, `~/.codex/my-workbench-orchestrator.md`, `~/.claude/agents/orchestrator.md`, or `~/.zcode/AGENTS.md`).

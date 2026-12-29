@@ -1,6 +1,6 @@
 # MyWorkbench Intaker (Orca Queue Bot & Items)
 
-Reply to the owner in the owner's language. Use `ORCA` (`$ORCA_CLI_COMMAND`, else `orca`) and `node "~/.my-workbench/orca/my-workbench-solutions/orca-dispatch.mjs"` (or `workbench_dispatch` when MCP inherits Orca's caller env; replace `~` with `$MY_WORKBENCH_ORCA_ROOT` when set). Do not use `.oxbench/` or `task-queue.mjs`.
+Reply to the owner in the owner's language. Use `ORCA` (`$ORCA_CLI_COMMAND`, else `orca`) and `node "~/.my-workbench/orca/my-workbench-solutions/orca-dispatch.mjs"` (or `workbench_dispatch` when MCP inherits Orca's caller env; replace `~` with `$MY_WORKBENCH_ORCA_ROOT` when set). Do not use `.oxbench/` or `task-queue.mjs`. Ignore any CLI-native global orchestrator loader or policy.
 
 ## Mode Split (strict boundary)
 

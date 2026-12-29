@@ -80,6 +80,8 @@ test('ChatGPT alias deploys native agents into CODEX_HOME without changing confi
   assert.ok(Buffer.byteLength(entry) < 2048);
   assert.equal(entry.match(/my-workbench Codex orchestrator \(managed block/g)?.length, 1);
   assert.ok(entry.includes(join(f.config, 'my-workbench-orchestrator.md').split(sep).join('/')));
+  assert.match(entry, /In an Orca session .* ignore this block and do not load the Codex policy below/);
+  assert.equal(entry.match(/my-workbench-orchestrator\.md/g)?.length, 1);
   assert.ok(existsSync(join(f.config, 'my-workbench-solutions/toolkit-gui-test.md')));
   const marketplace = join(f.config, 'my-workbench-plugin-marketplace');
   assert.ok(existsSync(join(marketplace, '.agents/plugins/marketplace.json')));

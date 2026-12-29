@@ -22,7 +22,7 @@ export const INTAKER_BOT_NAME = "intaker";
 export function buildIntakerSoulLoader() {
   return [
     "MyWorkbench serial task queue and acceptance bot for Orca.",
-    "Always load and follow `~/.my-workbench/orca/intaker-soul.md` (or `$MY_WORKBENCH_ORCA_ROOT/intaker-soul.md`) before acting.",
+    "Always load and follow `~/.my-workbench/orca/intaker-soul.md` (or `$MY_WORKBENCH_ORCA_ROOT/intaker-soul.md`) before acting; ignore any CLI-native global orchestrator loader or policy.",
   ].join("\n");
 }
 
@@ -825,8 +825,8 @@ export async function launchOrchestrator({
   const rolesPath = `${basePath}/roles.json`;
   const dispatchPath = `${basePath}/my-workbench-solutions/orca-dispatch.mjs`;
   const prompt = cleanEnv
-    ? `Load the MyWorkbench Orca orchestration policy at ${policyPath} (synced from local) and act as the primary Orchestrator for this workspace. Route all 7 specialist roles via node "${dispatchPath}" using ${rolesPath}. Briefly confirm you are ready and wait for my request.`
-    : `Load the MyWorkbench Orca orchestration policy at ${policyPath} (or call workbench_get_policy from my-workbench-orca MCP) and act as the primary Orchestrator for this workspace. Route all 7 specialist roles via node "${dispatchPath}" (or workbench_dispatch when Orca session env is forwarded to MCP) using ${rolesPath}. Briefly confirm you are ready and wait for my request.`;
+    ? `Load the MyWorkbench Orca orchestration policy at ${policyPath} (synced from local) as your sole orchestration policy for this workspace; ignore any CLI-native global orchestrator loader or policy (such as ~/.codex/my-workbench-orchestrator.md, ~/.claude/agents/orchestrator.md, or ~/.zcode/AGENTS.md). Route all 7 specialist roles via node "${dispatchPath}" using ${rolesPath}. Briefly confirm you are ready and wait for my request.`
+    : `Load the MyWorkbench Orca orchestration policy at ${policyPath} (or call workbench_get_policy from my-workbench-orca MCP) as your sole orchestration policy for this workspace; ignore any CLI-native global orchestrator loader or policy (such as ~/.codex/my-workbench-orchestrator.md, ~/.claude/agents/orchestrator.md, or ~/.zcode/AGENTS.md). Route all 7 specialist roles via node "${dispatchPath}" (or workbench_dispatch when Orca session env is forwarded to MCP) using ${rolesPath}. Briefly confirm you are ready and wait for my request.`;
 
   const attempts = [];
   let lastRes = null;
@@ -1411,7 +1411,8 @@ export function buildRemoteSkillTemplate() {
     "skill: you are a dispatched leaf specialist — follow your assigned role prompt and never delegate.",
     "",
     "In a primary Orca session:",
-    "1. Load the full orchestration policy from `{{REMOTE_ORCA_ROOT}}/orchestrator.md`.",
+    "1. Load the full orchestration policy from `{{REMOTE_ORCA_ROOT}}/orchestrator.md` as your sole",
+    "   orchestration policy; ignore any CLI-native global orchestrator loader or policy.",
     "2. Follow the policy together with project instructions, routing all 7 specialist roles through",
     '   `node "{{REMOTE_ORCA_ROOT}}/my-workbench-solutions/orca-dispatch.mjs"` from your shell.',
     "3. Role routing in `{{REMOTE_ORCA_ROOT}}/roles.json` is synced from your local MyWorkbench setup",

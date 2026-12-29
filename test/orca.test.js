@@ -265,20 +265,24 @@ test('--orca installs user-level roles, policy, solutions, skill, and offline pl
   assert.match(soulText, /--on/)
   assert.match(soulText, /intakerMaxConcurrency/)
   assert.match(soulText, /worktree ps/)
+  assert.match(soulText, /ignore any CLI-native global orchestrator loader or policy/i)
 
   const orchPrompt = readFileSync(join(orcaHome, 'orchestrator.md'), 'utf8')
   assert.doesNotMatch(orchPrompt, /Use `task-queue\.mjs`/)
   assert.doesNotMatch(orchPrompt, /Existing `\.oxbench\/`/)
   assert.match(orchPrompt, /intaker-soul\.md/)
+  assert.match(orchPrompt, /overrides any CLI-native global orchestrator loader or policy/)
 
   const devPrompt = readFileSync(join(orcaHome, 'roles', 'developer.md'), 'utf8')
   assert.doesNotMatch(devPrompt, /Adapted from \[oh-my-opencode-slim\]/)
   assert.match(devPrompt, /## Orca worker boundaries/)
+  assert.match(devPrompt, /ignore any CLI-native global orchestrator loader or policy/)
   assert.match(devPrompt, /## Disciplines/)
 
   const orcaSkill = readFileSync(join(home, '.agents', 'skills', 'my-workbench-orca', 'SKILL.md'), 'utf8')
   assert.match(orcaSkill, /7 specialist/)
   assert.match(orcaSkill, /intaker-soul\.md/)
+  assert.match(orcaSkill, /ignore any CLI-native\s+global orchestrator loader or policy/)
 
   const pluginManifest = JSON.parse(readFileSync(join(orcaHome, 'plugin', 'orca-plugin.json'), 'utf8'))
   const mcpServer = pluginManifest.contributes.mcpServers[0]
@@ -643,6 +647,7 @@ test('remote sync builds POSIX payload and syncs via Orca environment and direct
   const skillTpl = core.buildRemoteSkillTemplate()
   assert.match(skillTpl, /\{\{REMOTE_ORCA_ROOT\}\}/)
   assert.match(skillTpl, /intaker-soul\.md/)
+  assert.match(skillTpl, /ignore any CLI-native\s+global orchestrator loader or policy/)
   assert.doesNotMatch(skillTpl, /[A-Za-z]:\\/)
 
   const dispatchScript = join(orcaHome, 'my-workbench-solutions', 'orca-dispatch.mjs')
@@ -724,6 +729,8 @@ test('remote sync builds POSIX payload and syncs via Orca environment and direct
   assert.ok(launchCall.args.includes('192.168.84.129'))
   const promptText = launchCall.args[launchCall.args.indexOf('--prompt') + 1]
   assert.match(promptText, /~\/\.my-workbench\/orca\/orchestrator\.md/)
+  assert.match(promptText, /sole orchestration policy/)
+  assert.match(promptText, /ignore any CLI-native global orchestrator loader or policy/)
   assert.doesNotMatch(promptText, /[A-Za-z]:\\/)
 
   // Verify isRuntimeUnavailableError helper detects Orca startup race accurately
@@ -1138,6 +1145,7 @@ writeFileSync(process.env.FAKE_CLIP_OUT, readFileSync(0, 'utf8'), 'utf8')
 
     process.env.FAKE_CLIP_FAIL = '0'
     const loader = core.buildIntakerSoulLoader()
+    assert.match(loader, /ignore any CLI-native global orchestrator loader or policy/)
     const okRes = await core.copyTextToClipboard(loader)
     assert.deepEqual(okRes, { ok: true, error: null })
     assert.equal(readFileSync(out, 'utf8'), loader)

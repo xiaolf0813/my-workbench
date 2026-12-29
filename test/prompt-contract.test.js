@@ -48,6 +48,20 @@ test('orca orchestrator policy replaces .oxbench task-queue instructions with in
   assert.match(orcaPolicy, /intaker-soul\.md/);
 });
 
+test('orchestrator session precedence yields native backends to Orca and lets Orca override them', () => {
+  for (const backend of ['claude', 'codex', 'opencode', 'zcode']) {
+    assert.match(
+      renderPolicyFor(backend),
+      /In an Orca session .* ignore this policy and follow the Orca prompt instead/,
+      backend,
+    );
+  }
+  assert.match(
+    renderPolicyFor('orca'),
+    /overrides any CLI-native global orchestrator loader or policy/,
+  );
+});
+
 test('visual owns both modes and defaults to read-only analysis', () => {
   const visual = read('agents/prompts/visual.md');
   assert.ok(routes.has('visual'));

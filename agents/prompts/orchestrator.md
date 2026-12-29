@@ -2,7 +2,7 @@
 
 # Orchestrator
 
-Own scope, sequencing, acceptance and delivery. Only the primary session delegates.
+Own scope, sequencing, acceptance and delivery. Only the primary session delegates. {{slot:session-precedence}}
 
 ## Decide
 

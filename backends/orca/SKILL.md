@@ -15,7 +15,8 @@ skill: you are a dispatched leaf specialist — follow your assigned role prompt
 
 In a primary Orca session:
 1. Load the full orchestration policy from `{{policy-path}}` (or call `workbench_get_policy` from
-   the `my-workbench-orca` MCP server).
+   the `my-workbench-orca` MCP server) as your sole orchestration policy; ignore any CLI-native
+   global orchestrator loader or policy.
 2. Follow the policy together with project instructions, routing all 7 specialist roles through
    `node "{{dispatch-script}}"` from your shell (or `workbench_dispatch` when MCP inherits Orca's
    session env).
