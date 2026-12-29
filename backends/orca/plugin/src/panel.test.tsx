@@ -16,11 +16,13 @@ function makeState(): WorkbenchState {
     },
     ui: empty(),
     developer: {
-      candidates: [{ agent: 'codex', model: 'gpt-6.2-sol', effort: 'high' }]
+      candidates: [
+        { agent: 'codex', model: 'gpt-6.2-sol', effort: 'high' },
+        { agent: 'opencode', model: 'anthropic/claude-sonnet', effort: 'high' }
+      ]
     },
     driver: empty(),
     explorer: empty(),
-    intake: empty(),
     librarian: empty(),
     oracle: empty(),
     visual: empty()
@@ -61,6 +63,17 @@ function makeState(): WorkbenchState {
       worktreeSelector: 'path:C:/repo',
       remoteInstalledAgents: null
     },
+    intaker: {
+      present: true,
+      name: 'intaker',
+      agent: 'codex',
+      model: 'gpt-6.2-sol',
+      effort: 'high',
+      maxConcurrency: 1,
+      soulLoader: 'MyWorkbench serial task queue and acceptance bot for Orca.\nAlways load and follow `~/.my-workbench/orca/intaker-soul.md` (or `$MY_WORKBENCH_ORCA_ROOT/intaker-soul.md`) before acting.',
+      soulFilePresent: true,
+      error: null
+    },
     remoteEnvironments: [
       {
         id: 'env-1',
@@ -80,6 +93,7 @@ test('panel shows role list first, navigates to detail view with config and mark
   const saved: Array<{ role: RoleName; config: RoleRouting }> = []
   const localSyncCalls: Array<Record<string, unknown>> = []
   let launchCount = 0
+  let copyCount = 0
   assert.ok(LARGE_ORCHESTRATOR_PROMPT.length > 17000, 'expected >17 KiB orchestrator prompt')
 
   const host = mockHost({
@@ -126,13 +140,30 @@ test('panel shows role list first, navigates to detail view with config and mark
           environment: input.environmentId,
           label: '192.168.84.129',
           worktree: null,
-          fileCount: 19,
+          fileCount: 18,
           version: '0.14.0',
           remoteHome: '/home/dev',
           remoteOrcaRoot: '/home/dev/.my-workbench/orca',
           syncedAt: Date.now(),
           error: null
         }
+      },
+      'workbench.syncIntakerModel': () => ({
+        ok: true,
+        bot: 'intaker',
+        agent: 'codex',
+        model: 'gpt-6.2-sol',
+        effort: 'high',
+        candidateIndex: 0,
+        error: null
+      }),
+      'workbench.saveIntakerConcurrency': ({ maxConcurrency }) => {
+        state.intaker = { ...state.intaker, maxConcurrency }
+        return { intaker: state.intaker }
+      },
+      'workbench.copyIntakerSoul': () => {
+        copyCount++
+        return { ok: true, error: null }
       }
     }
   })
@@ -142,24 +173,49 @@ test('panel shows role list first, navigates to detail view with config and mark
   assert.deepEqual(view.warnings, [])
   assert.deepEqual(view.refusals, [])
 
-  // Initial view: role list only (9 ListItems, no Select config inputs yet)
-  assert.equal(view.findAll({ type: 'ListItem' }).length, 9)
+  // Initial view: Roles tab shows 8 ListItems, 0 Selects, and compact model names
+  assert.equal(view.findAll({ type: 'ListItem' }).length, 8)
   assert.equal(view.findAll({ type: 'Select' }).length, 0)
+  assert.equal(view.findAll({ text: /Zhipu AI Coding Plan \// }).length, 0)
 
   await view.press({ text: 'Launch' })
   assert.equal(launchCount, 1)
 
+  assert.equal(view.findAll({ text: 'high · cooldown' }).length, 2)
+  assert.equal(view.findAll({ text: 'Claude Sonnet' }).length, 1)
+
   await view.press({ text: 'Clear' })
   assert.deepEqual(state.cooldowns, {})
+  assert.equal(view.findAll({ type: 'Badge' }).length, 1)
+  assert.equal(view.findAll({ text: /^\+\d+$/ }).length, 0)
+  assert.equal(view.findAll({ type: 'IconButton' }).filter((n) => n.props?.icon === 'next').length, 0)
+  assert.equal(view.findAll({ text: '›' }).length, 8)
+  assert.equal(view.findAll({ text: 'GPT-6.2-Sol' }).length, 2)
+  assert.equal(view.findAll({ text: 'Claude Sonnet' }).length, 1)
+  assert.equal(view.findAll({ text: 'Default CLI' }).length, 6)
 
-  assert.equal(view.findAll({ text: 'Remote sync' }).length, 1)
+  // Switch to Queue Bot tab
+  await view.select({ type: 'Tabs' }, 'queue')
+  assert.equal(view.findAll({ text: 'intaker' }).length, 1)
+  assert.equal(view.findAll({ text: 'Ready' }).length, 1)
+  await view.press({ text: 'Sync model' })
+  await view.press({ text: 'Copy SOUL.md' })
+  assert.equal(copyCount, 1)
+  const concurrencySelect = view.findAll({ label: 'Max concurrent tasks' })[0]
+  assert.ok(concurrencySelect, 'expected Max concurrent tasks Select')
+  await view.select(concurrencySelect, '3')
+  assert.equal(state.intaker.maxConcurrency, 3)
+
+  // Switch to Remote tab
+  await view.select({ type: 'Tabs' }, 'remote')
   await view.press({ text: 'Sync' })
   assert.equal(localSyncCalls.length, 1)
   assert.equal(localSyncCalls[0].environmentId, 'env-1')
   assert.equal(Object.prototype.hasOwnProperty.call(localSyncCalls[0], 'worktreeSelector'), false)
 
-  // Navigate into oracle detail view
-  const oracleItem = view.findAll({ type: 'ListItem' }).find((n) => n.props?.title === 'oracle')
+  // Back to Roles tab and navigate into oracle detail view
+  await view.select({ type: 'Tabs' }, 'roles')
+  const oracleItem = view.findAll({ type: 'ListItem' }).find((n) => n.key === 'oracle')
   assert.ok(oracleItem, 'expected oracle ListItem')
   await view.press(oracleItem)
 
@@ -186,10 +242,10 @@ test('panel shows role list first, navigates to detail view with config and mark
 
   // Back to list view
   await view.press({ text: '← Roles' })
-  assert.equal(view.findAll({ type: 'ListItem' }).length, 9)
+  assert.equal(view.findAll({ type: 'ListItem' }).length, 8)
 
   // Open orchestrator detail view and verify >17 KiB prompt splits across multiple Markdown nodes cleanly
-  const orchItem = view.findAll({ type: 'ListItem' }).find((n) => n.props?.title === 'orchestrator')
+  const orchItem = view.findAll({ type: 'ListItem' }).find((n) => n.key === 'orchestrator')
   assert.ok(orchItem, 'expected orchestrator ListItem')
   await view.press(orchItem)
   assert.ok(view.findAll({ type: 'Markdown' }).length >= 2, 'expected large prompt to be split into multiple Markdown nodes')
@@ -238,7 +294,7 @@ test('panel shows read-only remote mode with sync button and hides edit controls
           environment: environmentId,
           label: '192.168.84.129',
           worktree: worktreeSelector ?? null,
-          fileCount: 19,
+          fileCount: 18,
           version: '0.14.0',
           remoteHome: '/home/dev',
           remoteOrcaRoot: '/home/dev/.my-workbench/orca',
@@ -252,7 +308,12 @@ test('panel shows read-only remote mode with sync button and hides edit controls
   const view = await mount(panel, { host })
   assert.equal(view.findAll({ text: 'Sync from local' }).length, 1)
   assert.equal(view.findAll({ text: 'Missing on remote: opencode' }).length, 1)
+  assert.equal(view.findAll({ label: 'Max concurrent tasks' }).length, 0)
   assert.equal(view.findAll({ type: 'Spinner' }).length, 0)
+  await view.select({ type: 'Tabs' }, 'queue')
+  assert.equal(view.findAll({ label: 'Max concurrent tasks' }).length, 0)
+  assert.equal(view.findAll({ text: 'Max concurrent tasks: 1 (read-only on remote)' }).length, 1)
+  await view.select({ type: 'Tabs' }, 'roles')
 
   const pressPromise = view.press({ text: 'Sync from local' })
   await new Promise((r) => setTimeout(r, 10))
@@ -264,7 +325,7 @@ test('panel shows read-only remote mode with sync button and hides edit controls
   assert.equal(view.findAll({ type: 'Spinner' }).length, 0)
   assert.deepEqual(syncedCalls, [{ environmentId: 'env-1', worktreeSelector: 'path:/home/dev/app' }])
 
-  const uiItem = view.findAll({ type: 'ListItem' }).find((n) => n.props?.title === 'ui')
+  const uiItem = view.findAll({ type: 'ListItem' }).find((n) => n.key === 'ui')
   assert.ok(uiItem, 'expected ui ListItem')
   await view.press(uiItem)
 
@@ -396,7 +457,7 @@ test('panel enables Effort select for enriched and unknown OpenCode models and d
   })
 
   const view = await mount(panel, { host })
-  const devItem = view.findAll({ type: 'ListItem' }).find((n) => n.props?.title === 'developer')
+  const devItem = view.findAll({ type: 'ListItem' }).find((n) => n.key === 'developer')
   assert.ok(devItem, 'expected developer ListItem')
   await view.press(devItem)
 
@@ -426,6 +487,43 @@ test('panel enables Effort select for enriched and unknown OpenCode models and d
     effort: 'high'
   })
 
+  assert.deepEqual(view.errors, [])
+  assert.deepEqual(view.warnings, [])
+  assert.deepEqual(view.refusals, [])
+  await view.unmount()
+})
+
+test('panel shows intaker setup loader when bot is not created', async () => {
+  const state = makeState()
+  state.intaker = {
+    present: false,
+    name: 'intaker',
+    agent: null,
+    model: null,
+    effort: null,
+    maxConcurrency: 1,
+    soulLoader: 'MyWorkbench serial task queue and acceptance bot for Orca.\nAlways load and follow `~/.my-workbench/orca/intaker-soul.md` (or `$MY_WORKBENCH_ORCA_ROOT/intaker-soul.md`) before acting.',
+    soulFilePresent: true,
+    error: null
+  }
+  let setupCopyCount = 0
+  const host = mockHost({
+    capabilities: ['storage:own', 'workspace:read'],
+    requests: {
+      'workbench.load': () => state,
+      'workbench.copyIntakerSoul': () => {
+        setupCopyCount++
+        return { ok: true, error: null }
+      }
+    }
+  })
+  const view = await mount(panel, { host })
+  await view.select({ type: 'Tabs' }, 'queue')
+  assert.equal(view.findAll({ text: 'Not created' }).length, 1)
+  assert.equal(view.findAll({ text: 'Sync model' }).length, 0)
+  assert.ok(view.findAll({ type: 'CodeView' }).some((n) => String(n.props?.code ?? '').includes('intaker-soul.md')))
+  await view.press({ text: 'Copy SOUL.md' })
+  assert.equal(setupCopyCount, 1)
   assert.deepEqual(view.errors, [])
   assert.deepEqual(view.warnings, [])
   assert.deepEqual(view.refusals, [])

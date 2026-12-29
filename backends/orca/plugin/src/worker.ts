@@ -2,31 +2,42 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { OrcaWorkerApi } from 'orca/worker'
 import {
+  buildIntakerSoulLoader,
   clearCandidateCooldown,
+  copyTextToClipboard,
+  DEFAULT_INTAKER_CONCURRENCY,
   defaultRolesConfig,
+  INTAKER_BOT_NAME,
   isRuntimeUnavailableError,
   launchOrchestrator,
   mergeRolesConfig,
+  normalizeIntakerConcurrency,
   orcaRoot,
   queryAgentModels,
   queryInstalledAgents,
+  queryIntakerBot,
   queryRemoteEnvironments,
   readCooldowns,
   readRolesConfig,
   readSyncState,
+  REMOTE_ORCA_FILES,
+  saveIntakerConcurrency,
   saveRoleConfig,
+  syncIntakerModel,
   syncToOrcaEnvironment,
   validateRoleEntry
 } from '../mcp/orca-core.mjs'
 import type {
   CooldownEntry,
   InstalledAgentOption,
+  IntakerBotInfo,
   LaunchOrchestratorResult,
   ModelOption,
   RemoteEnvironmentInfo,
   RoleName,
   RolePromptResult,
   RoleRouting,
+  SyncIntakerResult,
   SyncRecord,
   SyncRemoteResult,
   WorkbenchState,
@@ -40,6 +51,7 @@ const REMOTE_READONLY_ERROR =
 interface TestFixture {
   root?: string
   cooldownHours?: number
+  intakerMaxConcurrency?: number
   roles?: Partial<Record<RoleName, unknown>>
   cooldowns?: Record<string, CooldownEntry>
   installedAgents?: InstalledAgentOption[]
@@ -51,6 +63,21 @@ interface TestFixture {
   prompts?: Partial<Record<RoleName, string>>
   workspace?: Partial<WorkspaceContextInfo>
   remoteEnvironments?: RemoteEnvironmentInfo[]
+  intaker?: Partial<IntakerBotInfo>
+}
+
+function defaultIntakerInfo(maxConcurrency = DEFAULT_INTAKER_CONCURRENCY): IntakerBotInfo {
+  return {
+    present: false,
+    name: INTAKER_BOT_NAME,
+    agent: null,
+    model: null,
+    effort: null,
+    maxConcurrency,
+    soulLoader: buildIntakerSoulLoader(),
+    soulFilePresent: true,
+    error: null
+  }
 }
 
 interface CatalogCache {
@@ -296,6 +323,11 @@ export default function activate(orca: OrcaWorkerApi): void {
         workspace.remoteInstalledAgents = null
       }
     }
+    const intaker = await queryIntakerBot({
+      root,
+      cwd: target.cwd || process.cwd(),
+      environment: workspace.mode === 'remote' ? workspace.environmentId ?? undefined : undefined
+    })
     return {
       root,
       cooldownHours: config.cooldownHours,
@@ -308,7 +340,8 @@ export default function activate(orca: OrcaWorkerApi): void {
       catalogRetrying: false,
       policyPresent: existsSync(join(root, 'orchestrator.md')),
       workspace,
-      remoteEnvironments
+      remoteEnvironments,
+      intaker
     }
   }
 
@@ -353,6 +386,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       const merged = mergeRolesConfig({
         version: 2,
         cooldownHours: fixture.cooldownHours,
+        intakerMaxConcurrency: fixture.intakerMaxConcurrency,
         roles: fixture.roles ?? {}
       })
       return {
@@ -367,7 +401,12 @@ export default function activate(orca: OrcaWorkerApi): void {
         catalogRetrying: fixture.catalogRetrying ?? false,
         policyPresent: fixture.policyPresent ?? true,
         workspace: { ...localWorkspaceContext(), ...(fixture.workspace ?? {}) },
-        remoteEnvironments: fixture.remoteEnvironments ?? []
+        remoteEnvironments: fixture.remoteEnvironments ?? [],
+        intaker: {
+          ...defaultIntakerInfo(merged.intakerMaxConcurrency),
+          ...(fixture.intaker ?? {}),
+          maxConcurrency: fixture.intaker?.maxConcurrency ?? merged.intakerMaxConcurrency
+        }
       }
     }
 
@@ -454,7 +493,7 @@ export default function activate(orca: OrcaWorkerApi): void {
             label: env.name,
             mode: 'environment' as const,
             syncedAt: now,
-            fileCount: 19,
+            fileCount: REMOTE_ORCA_FILES.length,
             version: '0.14.0',
             remoteHome: '/home/dev',
             remoteOrcaRoot: '/home/dev/.my-workbench/orca',
@@ -487,7 +526,7 @@ export default function activate(orca: OrcaWorkerApi): void {
         environment: targetEnv.id,
         label: targetEnv.name,
         worktree: worktreeSelector ?? null,
-        fileCount: 19,
+        fileCount: REMOTE_ORCA_FILES.length,
         version: '0.14.0',
         remoteHome: '/home/dev',
         remoteOrcaRoot: '/home/dev/.my-workbench/orca',
@@ -600,5 +639,117 @@ export default function activate(orca: OrcaWorkerApi): void {
       handle: outcome.handle,
       error: outcome.ok ? null : outcome.stderr || outcome.stdout || `exit ${outcome.exitCode}`
     }
+  })
+
+  orca.panels.handle('workbench.syncIntakerModel', async (): Promise<SyncIntakerResult> => {
+    const fixture = await readFixture(orca)
+    if (fixture) {
+      if (fixture.workspace?.mode === 'remote') {
+        throw new Error(REMOTE_READONLY_ERROR)
+      }
+      const merged = mergeRolesConfig({ version: 2, roles: fixture.roles ?? {} })
+      const cands = merged.roles.orchestrator.candidates
+      const cooldowns = fixture.cooldowns ?? {}
+      const fallbackAgent = fixture.installedAgents?.find((a) => a.isDefault)?.id ?? fixture.installedAgents?.[0]?.id ?? 'codex'
+      const chosenIdx = cands.findIndex((c) => {
+        const a = c.agent || fallbackAgent
+        const cd = cooldowns[`${a}::${c.model || ''}`]
+        return !cd || cd.expiresAt <= Date.now()
+      })
+      if (chosenIdx < 0) {
+        const first = cands[0]
+        return {
+          ok: false,
+          bot: INTAKER_BOT_NAME,
+          agent: first.agent || fallbackAgent,
+          model: first.model || null,
+          effort: first.effort || null,
+          candidateIndex: 0,
+          error: 'All orchestrator candidates are on cooldown.'
+        }
+      }
+      const chosen = cands[chosenIdx]
+      const agent = chosen.agent || fallbackAgent
+      const model = chosen.model || null
+      const effort = chosen.effort || null
+      const nextIntaker: IntakerBotInfo = {
+        ...defaultIntakerInfo(merged.intakerMaxConcurrency),
+        ...(fixture.intaker ?? {}),
+        present: true,
+        agent,
+        model,
+        effort,
+        maxConcurrency: fixture.intaker?.maxConcurrency ?? merged.intakerMaxConcurrency,
+        error: null
+      }
+      await orca.storage.set(FIXTURE_KEY, { ...fixture, intaker: nextIntaker } as unknown as Record<string, never>)
+      orca.panels.post('workbench.intakerChanged', { intaker: nextIntaker })
+      return {
+        ok: true,
+        bot: INTAKER_BOT_NAME,
+        agent,
+        model,
+        effort,
+        candidateIndex: chosenIdx,
+        error: null
+      }
+    }
+
+    const root = orcaRoot()
+    const remoteEnvs = attachSyncRecords(await queryRemoteEnvironments(), root)
+    const target = await resolveFocusedWorkspaceTarget(orca, remoteEnvs)
+    if (target.context.mode === 'remote') {
+      throw new Error(REMOTE_READONLY_ERROR)
+    }
+    const outcome = (await syncIntakerModel({
+      root,
+      cwd: target.cwd || process.cwd()
+    })) as SyncIntakerResult
+    if (outcome.ok) {
+      const nextIntaker = await queryIntakerBot({ root, cwd: target.cwd || process.cwd() })
+      orca.panels.post('workbench.intakerChanged', { intaker: nextIntaker })
+    }
+    return outcome
+  })
+
+  orca.panels.handle('workbench.saveIntakerConcurrency', async ({ maxConcurrency }) => {
+    const nextConcurrency = normalizeIntakerConcurrency(maxConcurrency)
+    const fixture = await readFixture(orca)
+    if (fixture) {
+      if (fixture.workspace?.mode === 'remote') {
+        throw new Error(REMOTE_READONLY_ERROR)
+      }
+      const nextIntaker: IntakerBotInfo = {
+        ...defaultIntakerInfo(nextConcurrency),
+        ...(fixture.intaker ?? {}),
+        maxConcurrency: nextConcurrency
+      }
+      await orca.storage.set(FIXTURE_KEY, {
+        ...fixture,
+        intakerMaxConcurrency: nextConcurrency,
+        intaker: nextIntaker
+      } as unknown as Record<string, never>)
+      orca.panels.post('workbench.intakerChanged', { intaker: nextIntaker })
+      return { intaker: nextIntaker }
+    }
+
+    const root = orcaRoot()
+    const remoteEnvs = attachSyncRecords(await queryRemoteEnvironments(), root)
+    const target = await resolveFocusedWorkspaceTarget(orca, remoteEnvs)
+    if (target.context.mode === 'remote') {
+      throw new Error(REMOTE_READONLY_ERROR)
+    }
+    saveIntakerConcurrency(nextConcurrency, root)
+    const nextIntaker = await queryIntakerBot({ root, cwd: target.cwd || process.cwd() })
+    orca.panels.post('workbench.intakerChanged', { intaker: nextIntaker })
+    return { intaker: nextIntaker }
+  })
+
+  orca.panels.handle('workbench.copyIntakerSoul', async () => {
+    const fixture = await readFixture(orca)
+    if (fixture) {
+      return { ok: true, error: null }
+    }
+    return copyTextToClipboard(buildIntakerSoulLoader())
   })
 }

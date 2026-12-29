@@ -5,6 +5,8 @@ import {
   Button,
   Callout,
   Code,
+  CodeView,
+  Collapsible,
   EmptyState,
   Grid,
   Heading,
@@ -22,6 +24,8 @@ import {
   set,
   Spinner,
   Stack,
+  Tab,
+  Tabs,
   Text,
   type PanelContext
 } from 'orca'
@@ -50,8 +54,7 @@ const ROLE_ORDER: readonly RoleName[] = [
   'driver',
   'ui',
   'librarian',
-  'visual',
-  'intake'
+  'visual'
 ]
 
 const ROLE_HINTS: Record<RoleName, string> = {
@@ -62,17 +65,29 @@ const ROLE_HINTS: Record<RoleName, string> = {
   driver: 'Independent acceptance checks',
   ui: 'Design mockups, specs & high-fidelity UI presentation code',
   librarian: 'External docs & versioned API lookups',
-  visual: 'Media analysis & live screen capture',
-  intake: 'Organize raw input into queued tasks'
+  visual: 'Media analysis & live screen capture'
 }
 
+type MainTab = 'roles' | 'queue' | 'remote'
+
 const selectedRole = atom<RoleName | null>('selectedRole', null, { persist: 'plugin' })
+const activeTabAtom = atom<MainTab>('activeTab', 'roles', { persist: 'plugin' })
 const stateAtom = atom<WorkbenchState | null>(null)
 const loadingAtom = atom(true)
 const savingRoleAtom = atom<RoleName | null>(null)
 const launchingAtom = atom(false)
 const syncingEnvAtom = atom<string | null>(null)
+const syncingIntakerAtom = atom(false)
+const savingIntakerConcurrencyAtom = atom(false)
+const copyingIntakerSoulAtom = atom(false)
 const toastAtom = atom<{ tone: 'success' | 'danger' | 'neutral'; text: string } | null>(null)
+
+const CONCURRENCY_OPTIONS = [
+  { value: '1', label: '1 (serial default)' },
+  { value: '2', label: '2' },
+  { value: '3', label: '3' },
+  { value: '4', label: '4' }
+]
 const promptCacheAtom = atom<Record<string, RolePromptResult>>({})
 const promptLoadingAtom = atom(false)
 
@@ -316,32 +331,56 @@ function formatCandidateSummary(
   return parts.join(' · ')
 }
 
-function roleBadgeMeta(
+function compactModelName(label: string): string {
+  if (!label) return ''
+  if (label.includes(' / ')) {
+    const parts = label.split(' / ')
+    return parts[parts.length - 1].trim() || label
+  }
+  if (label.includes('/')) {
+    const parts = label.split('/')
+    return parts[parts.length - 1].trim() || label
+  }
+  return label
+}
+
+type RoleCandidateRow = {
+  key: string
+  index: number
+  cli: string
+  model: string
+  trailing: string
+  onCooldown: boolean
+}
+
+function roleCandidateRows(
   cfg: RoleRouting | undefined,
   installed: InstalledAgentOption[],
   modelsByAgent: Record<string, ModelOption[]>,
   cooldowns: Record<string, CooldownEntry>
-): { label: string; tone: 'neutral' | 'accent' | 'warning'; fallbackCount: number } {
+): { unconfigured: boolean; rows: RoleCandidateRow[] } {
   const cands = cfg?.candidates?.length ? cfg.candidates : [{ agent: '', model: '', effort: '' }]
-  const primary = cands[0]
-  const fallbackCount = Math.max(0, cands.length - 1)
-  const isPinned = cands.some((c) => Boolean(c.agent || c.model))
-  const primaryCd = cooldownForCandidate(primary, installed, cooldowns)
-  if (primaryCd) {
-    const active = cands.find((c) => !cooldownForCandidate(c, installed, cooldowns))
+  const unconfigured = cands.length === 1 && !cands[0].agent && !cands[0].model
+  if (unconfigured) {
+    return { unconfigured: true, rows: [] }
+  }
+  const rows = cands.map((cand, idx) => {
+    const resolved = effectiveAgentId(cand.agent, installed)
+    const rawModel = shortModelLabel(resolved, cand.model, modelsByAgent)
+    const model = compactModelName(rawModel) || 'Default model'
+    const cli = cand.agent || 'Default'
+    const onCooldown = Boolean(cooldownForCandidate(cand, installed, cooldowns))
+    const trailing = [cand.effort, onCooldown ? 'cooldown' : ''].filter(Boolean).join(' · ')
     return {
-      label: active
-        ? `Cooldown → ${formatCandidateSummary(active, installed, modelsByAgent)}`
-        : 'All on cooldown',
-      tone: 'warning',
-      fallbackCount
+      key: `${idx}-${cand.agent}-${cand.model}-${cand.effort}`,
+      index: idx + 1,
+      cli,
+      model,
+      trailing,
+      onCooldown
     }
-  }
-  return {
-    label: formatCandidateSummary(primary, installed, modelsByAgent),
-    tone: isPinned ? 'accent' : 'neutral',
-    fallbackCount
-  }
+  })
+  return { unconfigured: false, rows }
 }
 
 function buildAgentOptions(installed: InstalledAgentOption[], current: string) {
@@ -436,6 +475,60 @@ async function syncRemoteEnvironment(envId: string, worktreeSelector?: string): 
   }
 }
 
+async function syncIntakerModelAction(): Promise<void> {
+  set(syncingIntakerAtom, true)
+  set(toastAtom, null)
+  try {
+    const res = await plugin.request('workbench.syncIntakerModel', {})
+    if (!res.ok) {
+      set(toastAtom, { tone: 'danger', text: `Sync intaker failed: ${res.error ?? 'unknown error'}` })
+      return
+    }
+    const detail = [res.agent, res.model, res.effort].filter(Boolean).join(' · ')
+    const fb = res.candidateIndex > 0 ? ` (#${res.candidateIndex + 1})` : ''
+    set(toastAtom, { tone: 'success', text: `Synced intaker to ${detail}${fb}` })
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err)
+    set(toastAtom, { tone: 'danger', text: `Sync intaker failed: ${message}` })
+  } finally {
+    set(syncingIntakerAtom, false)
+  }
+}
+
+async function saveIntakerConcurrencyAction(nextValue: number): Promise<void> {
+  set(savingIntakerConcurrencyAtom, true)
+  set(toastAtom, null)
+  try {
+    const res = await plugin.request('workbench.saveIntakerConcurrency', { maxConcurrency: nextValue })
+    const latest = read(stateAtom)
+    if (latest) set(stateAtom, { ...latest, intaker: res.intaker })
+    set(toastAtom, { tone: 'success', text: `Saved intaker concurrency: ${nextValue}` })
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err)
+    set(toastAtom, { tone: 'danger', text: `Save concurrency failed: ${message}` })
+  } finally {
+    set(savingIntakerConcurrencyAtom, false)
+  }
+}
+
+async function copyIntakerSoulAction(): Promise<void> {
+  set(copyingIntakerSoulAtom, true)
+  set(toastAtom, null)
+  try {
+    const res = await plugin.request('workbench.copyIntakerSoul', {})
+    if (!res.ok) {
+      set(toastAtom, { tone: 'danger', text: `Copy failed: ${res.error ?? 'unknown error'}` })
+      return
+    }
+    set(toastAtom, { tone: 'success', text: 'Copied intaker SOUL.md loader' })
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err)
+    set(toastAtom, { tone: 'danger', text: `Copy failed: ${message}` })
+  } finally {
+    set(copyingIntakerSoulAtom, false)
+  }
+}
+
 function findMissingRemoteAgents(state: WorkbenchState): string[] {
   const remoteAgents = state.workspace.remoteInstalledAgents
   if (!remoteAgents) return []
@@ -473,6 +566,10 @@ export function setup(ctx: PanelContext): void {
     plugin.on('workbench.syncChanged', ({ remoteEnvironments }) => {
       const prev = read(stateAtom)
       if (prev) set(stateAtom, { ...prev, remoteEnvironments })
+    }),
+    plugin.on('workbench.intakerChanged', ({ intaker }) => {
+      const prev = read(stateAtom)
+      if (prev) set(stateAtom, { ...prev, intaker })
     }),
     plugin.on('workbench.stateChanged', ({ state }) => {
       set(stateAtom, state)
@@ -624,15 +721,114 @@ function ReadOnlyCandidatesSection(role: RoleName, state: WorkbenchState) {
   )
 }
 
-function RemoteSyncSection(state: WorkbenchState, syncingEnv: string | null) {
-  if (state.remoteEnvironments.length === 0) return null
+function IntakerBotTab(
+  state: WorkbenchState,
+  syncingIntaker: boolean,
+  savingConcurrency: boolean,
+  copyingSoul: boolean,
+  loading: boolean,
+  isRemote: boolean
+) {
+  const { intaker } = state
+  const modelSummary = [intaker.agent, intaker.model, intaker.effort].filter(Boolean).join(' · ')
+
   return (
-    <Stack gap="xs">
-      <Separator />
-      <Row justify="between" align="center" gap="xs">
-        <Heading level={3}>Remote sync</Heading>
-        <Text muted size="xs">Read-only on remote</Text>
-      </Row>
+    <Stack gap="sm">
+      <Box direction="column" gap="sm" padding="sm" border radius="md" background="card">
+        <Row justify="between" align="center" gap="xs">
+          <Heading level={3}>intaker</Heading>
+          <Badge tone={intaker.present ? 'success' : 'warning'}>
+            {intaker.present ? 'Ready' : 'Not created'}
+          </Badge>
+        </Row>
+
+        {intaker.present ? (
+          <>
+            <Text size="xs" muted>
+              {modelSummary || 'Uses Orca bot default model'}
+            </Text>
+            {!isRemote ? (
+              <Row gap="xs" align="center">
+                <Button
+                  size="xs"
+                  variant="solid"
+                  tone="accent"
+                  disabled={!state.policyPresent || syncingIntaker}
+                  onPress={() => void syncIntakerModelAction()}
+                >
+                  {syncingIntaker ? 'Syncing...' : 'Sync model'}
+                </Button>
+              </Row>
+            ) : null}
+          </>
+        ) : null}
+
+        <Separator />
+
+        {isRemote ? (
+          <Text size="xs" muted>{`Max concurrent tasks: ${intaker.maxConcurrency} (read-only on remote)`}</Text>
+        ) : (
+          <Stack gap="xs">
+            <Select
+              label="Max concurrent tasks"
+              value={String(intaker.maxConcurrency)}
+              options={CONCURRENCY_OPTIONS}
+              disabled={savingConcurrency}
+              onChange={(value) => void saveIntakerConcurrencyAction(Number(value))}
+            />
+            <Text size="xs" muted>
+              Global cap across projects; review rework runs immediately.
+            </Text>
+          </Stack>
+        )}
+      </Box>
+
+      <Box direction="column" gap="sm" padding="sm" border radius="md" background="card">
+        <Row justify="between" align="center" gap="xs">
+          <Heading level={3}>SOUL.md</Heading>
+          <Button
+            size="xs"
+            variant="outline"
+            icon="copy"
+            disabled={copyingSoul}
+            onPress={() => void copyIntakerSoulAction()}
+          >
+            {copyingSoul ? 'Copying...' : 'Copy SOUL.md'}
+          </Button>
+        </Row>
+
+        {intaker.present ? (
+          <Collapsible title="Preview loader">
+            <CodeView code={intaker.soulLoader} language="markdown" wrap />
+          </Collapsible>
+        ) : (
+          <>
+            <Text size="xs" muted>
+              Create a bot named &quot;intaker&quot; in Orca&apos;s Bots sidebar, paste this into its SOUL.md, then refresh.
+            </Text>
+            <CodeView code={intaker.soulLoader} language="markdown" wrap />
+            <Row gap="xs" align="center">
+              <Button
+                size="xs"
+                variant="outline"
+                icon="refresh"
+                disabled={loading}
+                onPress={() => void loadState(true)}
+              >
+                Refresh
+              </Button>
+            </Row>
+            {intaker.error ? <Text tone="warning" size="xs">{intaker.error}</Text> : null}
+          </>
+        )}
+      </Box>
+    </Stack>
+  )
+}
+
+function RemoteSyncTab(state: WorkbenchState, syncingEnv: string | null) {
+  return (
+    <Stack gap="sm">
       {state.remoteEnvironments.map((env) => {
         const busy = syncingEnv === env.id
         const lastSync = env.lastSync
@@ -684,6 +880,9 @@ function RemoteSyncSection(state: WorkbenchState, syncingEnv: string | null) {
           </Box>
         )
       })}
+      <Text muted size="xs">
+        Remote hosts are read-only and synced from local configuration.
+      </Text>
     </Stack>
   )
 }
@@ -873,6 +1072,10 @@ export default function Panel() {
   const savingRole = read(savingRoleAtom)
   const launching = read(launchingAtom)
   const syncingEnv = read(syncingEnvAtom)
+  const syncingIntaker = read(syncingIntakerAtom)
+  const savingIntakerConcurrency = read(savingIntakerConcurrencyAtom)
+  const copyingIntakerSoul = read(copyingIntakerSoulAtom)
+  const activeTab = read(activeTabAtom)
   const toast = read(toastAtom)
   const role = read(selectedRole)
   const promptCache = read(promptCacheAtom)
@@ -969,125 +1172,217 @@ export default function Panel() {
       ).length
     : 0
   const activeCooldowns = state ? Object.values(state.cooldowns) : []
+  const hasRemoteTab = Boolean(state && !isRemote && state.remoteEnvironments.length > 0)
+  const currentTab: MainTab = activeTab === 'remote' && !hasRemoteTab ? 'roles' : activeTab
 
   return (
-    <Stack gap="sm">
-      <Row justify="between" align="center" gap="xs">
-        <Row gap="xs" align="center">
-          <Heading level={2}>MyWorkbench</Heading>
-          <Badge tone={configuredCount > 0 ? 'accent' : 'neutral'}>
-            {configuredCount}/{ROLE_ORDER.length}
-          </Badge>
+    <Box direction="column" height="100%" gap="sm">
+      <Box direction="column" gap="xs" shrink={false}>
+        <Row justify="between" align="center" gap="xs">
+          <Row gap="xs" align="center">
+            <Heading level={2}>MyWorkbench</Heading>
+            <Badge tone="neutral">
+              {configuredCount}/{ROLE_ORDER.length}
+            </Badge>
+          </Row>
+          <Row gap="xs" align="center">
+            <Button
+              size="xs"
+              variant="solid"
+              tone="accent"
+              icon="play"
+              tooltip="Launch the configured Orchestrator in the focused workspace (any direct Orca chat also works)"
+              disabled={launching || !state?.policyPresent}
+              onPress={launchOrchestratorSession}
+            >
+              {launching ? 'Launching...' : 'Launch'}
+            </Button>
+            <IconButton
+              icon="refresh"
+              label="Refresh"
+              tooltip="Refresh installed CLIs, models and cooldowns"
+              size="xs"
+              variant="ghost"
+              disabled={loading}
+              onPress={() => void loadState(true)}
+            />
+          </Row>
         </Row>
-        <Row gap="xs" align="center">
-          <Button
-            size="xs"
-            variant="solid"
-            tone="accent"
-            icon="play"
-            tooltip="Launch the configured Orchestrator in the focused workspace (any direct Orca chat also works)"
-            disabled={launching || !state?.policyPresent}
-            onPress={launchOrchestratorSession}
+
+        {toastBar}
+
+        {state && !state.policyPresent ? (
+          <Callout tone="warning" title="Not deployed yet" icon="warning">
+            <Stack gap="xs">
+              <Text size="xs">Run the CLI once to deploy prompts and policy:</Text>
+              <CodeView code="npx my-workbench --orca" language="bash" wrap />
+            </Stack>
+          </Callout>
+        ) : null}
+
+        {state && isRemote ? RemoteModeBanner(state, syncingEnv) : null}
+        {state ? CatalogStatusCallout(state, loading) : null}
+        <Separator />
+      </Box>
+
+      <Box direction="column" grow minHeight={0} scroll="y" gap="sm">
+        {loading && !state ? (
+          <Row gap="sm" align="center">
+            <Spinner label="Loading roles" />
+            <Text muted size="sm">Loading CLIs and models...</Text>
+          </Row>
+        ) : state ? (
+          <Tabs
+            label="MyWorkbench sections"
+            value={currentTab}
+            onChange={(value) => set(activeTabAtom, value as MainTab)}
           >
-            {launching ? 'Launching...' : 'Launch'}
-          </Button>
-          <IconButton
-            icon="refresh"
-            label="Refresh"
-            tooltip="Refresh installed CLIs, models and cooldowns"
-            size="xs"
-            variant="ghost"
-            disabled={loading}
-            onPress={() => void loadState(true)}
-          />
-        </Row>
-      </Row>
-
-      {toastBar}
-
-      {loading && !state ? (
-        <Row gap="sm" align="center">
-          <Spinner label="Loading roles" />
-          <Text muted size="sm">Loading CLIs and models...</Text>
-        </Row>
-      ) : state ? (
-        <Stack gap="sm">
-          {!state.policyPresent ? (
-            <Callout tone="warning" title="Not deployed yet" icon="warning">
-              <Stack gap="xs">
-                <Text size="xs">Run the CLI once to deploy prompts and policy:</Text>
-                <Code block>{`npx my-workbench --orca`}</Code>
-              </Stack>
-            </Callout>
-          ) : null}
-
-          {isRemote ? RemoteModeBanner(state, syncingEnv) : null}
-
-          {CatalogStatusCallout(state, loading)}
-
-          {activeCooldowns.length > 0 ? (
-            <Callout tone="warning" title={`Cooldowns (${state.cooldownHours}h)`} icon="warning">
-              <Stack gap="xs">
-                {activeCooldowns.map((cd) => (
-                  <Row key={cd.key} justify="between" align="center" gap="xs">
-                    <Text size="xs">
-                      {cd.agent}{cd.model ? ` · ${cd.model}` : ''} — <RelativeTime at={cd.expiresAt} />
-                    </Text>
-                    <Button size="xs" variant="ghost" onPress={() => void clearCooldown(cd.key)}>
-                      Clear
-                    </Button>
-                  </Row>
-                ))}
-                {activeCooldowns.length > 1 ? (
-                  <Button size="xs" variant="outline" onPress={() => void clearCooldown('all')}>
-                    Clear all
-                  </Button>
+            <Tab value="roles" label="Roles" icon="bot">
+              <Stack gap="sm">
+                {activeCooldowns.length > 0 ? (
+                  <Callout tone="warning" title={`Cooldowns (${state.cooldownHours}h)`} icon="warning">
+                    <Stack gap="xs">
+                      {activeCooldowns.map((cd) => (
+                        <Row key={cd.key} justify="between" align="center" gap="xs">
+                          <Box grow minWidth={0}>
+                            <Text size="xs" truncate>
+                              {cd.agent}{cd.model ? ` · ${compactModelName(cd.model)}` : ''} — <RelativeTime at={cd.expiresAt} />
+                            </Text>
+                          </Box>
+                          <Box shrink={false}>
+                            <Button size="xs" variant="ghost" onPress={() => void clearCooldown(cd.key)}>
+                              Clear
+                            </Button>
+                          </Box>
+                        </Row>
+                      ))}
+                      {activeCooldowns.length > 1 ? (
+                        <Button size="xs" variant="outline" onPress={() => void clearCooldown('all')}>
+                          Clear all
+                        </Button>
+                      ) : null}
+                    </Stack>
+                  </Callout>
                 ) : null}
+
+                <Stack gap="sm">
+                  {ROLE_ORDER.map((item) => {
+                    const routing = roleCandidateRows(
+                      state.roles[item],
+                      state.installedAgents,
+                      state.modelsByAgent,
+                      state.cooldowns
+                    )
+                    return (
+                      <Box
+                        key={item}
+                        direction="column"
+                        gap="none"
+                        padding="xs"
+                        border
+                        radius="md"
+                        background="card"
+                      >
+                        <List>
+                          <ListItem
+                            key={item}
+                            icon={item === 'orchestrator' ? 'rocket' : 'bot'}
+                            onPress={() => openRole(item)}
+                          >
+                            <Row align="center" justify="between" gap="xs">
+                              <Box direction="column" gap="none" grow minWidth={0}>
+                                <Text size="sm" weight="medium" truncate>{item}</Text>
+                                <Text size="xs" muted truncate>{ROLE_HINTS[item]}</Text>
+                              </Box>
+                              <Box shrink={false}>
+                                <Text size="md" muted>›</Text>
+                              </Box>
+                            </Row>
+                          </ListItem>
+                        </List>
+
+                        <Box paddingX="sm">
+                          <Separator />
+                        </Box>
+
+                        <Box direction="column" gap="xs" paddingX="sm" paddingY="xs">
+                          {routing.unconfigured ? (
+                            <Text size="xs" muted>Default CLI</Text>
+                          ) : (
+                            routing.rows.map((row) => (
+                              <Row key={row.key} align="center" gap="xs">
+                                <Box width={14} shrink={false}>
+                                  <Text size="xs" muted={!row.onCooldown} tone={row.onCooldown ? 'warning' : undefined}>
+                                    {String(row.index)}
+                                  </Text>
+                                </Box>
+                                <Box width={68} shrink={false}>
+                                  <Text
+                                    size="xs"
+                                    muted={!row.onCooldown}
+                                    tone={row.onCooldown ? 'warning' : undefined}
+                                    truncate
+                                  >
+                                    {row.cli}
+                                  </Text>
+                                </Box>
+                                <Box grow minWidth={0}>
+                                  <Text
+                                    size="xs"
+                                    weight="medium"
+                                    muted={!row.onCooldown}
+                                    tone={row.onCooldown ? 'warning' : undefined}
+                                    truncate
+                                  >
+                                    {row.model}
+                                  </Text>
+                                </Box>
+                                {row.trailing ? (
+                                  <Box shrink={false}>
+                                    <Text
+                                      size="xs"
+                                      muted={!row.onCooldown}
+                                      tone={row.onCooldown ? 'warning' : undefined}
+                                    >
+                                      {row.trailing}
+                                    </Text>
+                                  </Box>
+                                ) : null}
+                              </Row>
+                            ))
+                          )}
+                        </Box>
+                      </Box>
+                    )
+                  })}
+                </Stack>
+
+                <Text muted size="xs" truncate>
+                  {isRemote
+                    ? 'Read-only · synced from local roles.json'
+                    : `roles.json · ${state.cooldownHours}h cooldown`}
+                </Text>
               </Stack>
-            </Callout>
-          ) : null}
+            </Tab>
 
-          <List label="Roles">
-            {ROLE_ORDER.map((item) => {
-              const meta = roleBadgeMeta(state.roles[item], state.installedAgents, state.modelsByAgent, state.cooldowns)
-              return (
-                <ListItem
-                  key={item}
-                  title={item}
-                  description={ROLE_HINTS[item]}
-                  icon={item === 'orchestrator' ? 'rocket' : 'bot'}
-                  onPress={() => openRole(item)}
-                >
-                  <Row gap="xs" wrap>
-                    <Badge tone={meta.tone}>{meta.label}</Badge>
-                    {meta.fallbackCount > 0 ? (
-                      <Badge tone="neutral">{`+${meta.fallbackCount} fallback`}</Badge>
-                    ) : null}
-                  </Row>
-                </ListItem>
-              )
-            })}
-          </List>
+            <Tab value="queue" label="Queue Bot" icon="layers">
+              {IntakerBotTab(state, syncingIntaker, savingIntakerConcurrency, copyingIntakerSoul, loading, isRemote)}
+            </Tab>
 
-          <Text muted size="xs">
-            {isRemote
-              ? 'Synced from local ~/.my-workbench/orca/roles.json'
-              : (
-                <>
-                  Auto-saved to <Code>{`${state.root.replace(/\\/g, '/')}/roles.json`}</Code> · {state.cooldownHours}h cooldown
-                </>
-              )}
-          </Text>
-
-          {!isRemote ? RemoteSyncSection(state, syncingEnv) : null}
-        </Stack>
-      ) : (
-        <EmptyState
-          title="Unable to load MyWorkbench"
-          description={toast?.text ?? 'Check plugin logs for details.'}
-          icon="error"
-        />
-      )}
-    </Stack>
+            {hasRemoteTab ? (
+              <Tab value="remote" label="Remote" icon="cloud">
+                {RemoteSyncTab(state, syncingEnv)}
+              </Tab>
+            ) : null}
+          </Tabs>
+        ) : (
+          <EmptyState
+            title="Unable to load MyWorkbench"
+            description={toast?.text ?? 'Check plugin logs for details.'}
+            icon="error"
+          />
+        )}
+      </Box>
+    </Box>
   )
 }

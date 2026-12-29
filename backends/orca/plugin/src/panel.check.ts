@@ -83,7 +83,7 @@ const REMOTE_ENV = {
     label: '192.168.84.129',
     mode: 'environment' as const,
     syncedAt: 1798370000000,
-    fileCount: 19,
+    fileCount: 18,
     version: '0.14.0',
     remoteHome: '/home/dev',
     remoteOrcaRoot: '/home/dev/.my-workbench/orca',
@@ -92,13 +92,37 @@ const REMOTE_ENV = {
   }
 }
 
+const INTAKER_READY = {
+  present: true,
+  name: 'intaker',
+  agent: 'codex',
+  model: 'gpt-6.2-sol',
+  effort: 'high',
+  maxConcurrency: 2,
+  soulFilePresent: true,
+  error: null
+}
+
+const INTAKER_MISSING = {
+  present: false,
+  name: 'intaker',
+  agent: null,
+  model: null,
+  effort: null,
+  maxConcurrency: 1,
+  soulFilePresent: true,
+  error: null
+}
+
 const LOCAL_FIXTURE = {
   ...CONFIGURED_FIXTURE,
+  intaker: INTAKER_READY,
   remoteEnvironments: [REMOTE_ENV]
 }
 
 const REMOTE_FIXTURE = {
   ...CONFIGURED_FIXTURE,
+  intaker: INTAKER_READY,
   remoteEnvironments: [REMOTE_ENV],
   workspace: {
     mode: 'remote' as const,
@@ -114,14 +138,28 @@ const REMOTE_FIXTURE = {
 
 export default defineCheck({
   listView: {
-    storage: { __testFixture: LOCAL_FIXTURE }
+    storage: { __testFixture: LOCAL_FIXTURE },
+    persisted: { plugin: { activeTab: 'roles' } }
+  },
+  queueReadyView: {
+    storage: { __testFixture: LOCAL_FIXTURE },
+    persisted: { plugin: { activeTab: 'queue' } }
+  },
+  intakerSetupView: {
+    storage: { __testFixture: { ...CONFIGURED_FIXTURE, intaker: INTAKER_MISSING, remoteEnvironments: [REMOTE_ENV] } },
+    persisted: { plugin: { activeTab: 'queue' } }
+  },
+  remoteSyncView: {
+    storage: { __testFixture: LOCAL_FIXTURE },
+    persisted: { plugin: { activeTab: 'remote' } }
   },
   detailView: {
     storage: { __testFixture: LOCAL_FIXTURE },
     persisted: { plugin: { selectedRole: 'ui' } }
   },
   remoteListView: {
-    storage: { __testFixture: REMOTE_FIXTURE }
+    storage: { __testFixture: REMOTE_FIXTURE },
+    persisted: { plugin: { activeTab: 'roles' } }
   },
   remoteDetailView: {
     storage: { __testFixture: REMOTE_FIXTURE },

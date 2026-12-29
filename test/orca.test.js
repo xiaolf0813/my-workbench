@@ -162,6 +162,23 @@ if (args[0] === 'orchestration' && args[1] === 'worker-list') {
   console.log(JSON.stringify({ ok: true, result: { workers: [{ dispatchId: 'disp_codex', liveness: 'live' }] } }))
   process.exit(0)
 }
+if (args[0] === 'bot' && args[1] === 'list') {
+  const bots = JSON.parse(process.env.FAKE_ORCA_BOTS || '[]')
+  console.log(JSON.stringify({ ok: true, result: { bots } }))
+  process.exit(0)
+}
+if (args[0] === 'bot' && args[1] === 'set') {
+  const bot = getFlag('--bot')
+  const agent = getFlag('--agent')
+  const model = getFlag('--model')
+  const effort = getFlag('--effort')
+  console.log(JSON.stringify({ ok: true, result: { bot, agent, model, effort } }))
+  process.exit(0)
+}
+if (args[0] === 'bot' && args[1] === 'item' && args[2] === 'link') {
+  console.log(JSON.stringify({ ok: true, result: { linked: true, item: args[3], ref: args[4] } }))
+  process.exit(0)
+}
 console.log(JSON.stringify({ ok: true, result: { args } }))
 `,
     'utf8',
@@ -227,21 +244,41 @@ test('--orca installs user-level roles, policy, solutions, skill, and offline pl
   assert.deepEqual(readdirSync(project), [])
 
   assert.equal(existsSync(join(orcaHome, 'orchestrator.md')), true)
+  assert.equal(existsSync(join(orcaHome, 'intaker-soul.md')), true)
   assert.equal(existsSync(join(orcaHome, 'roles.json')), true)
+  assert.equal(existsSync(join(orcaHome, 'roles', 'intake.md')), false)
   assert.equal(existsSync(join(orcaHome, 'my-workbench.version')), true)
   assert.equal(existsSync(join(orcaHome, 'my-workbench-solutions', 'orca-dispatch.mjs')), true)
   assert.equal(existsSync(join(orcaHome, 'my-workbench-solutions', 'heavy-run.mjs')), true)
+  assert.equal(existsSync(join(orcaHome, 'my-workbench-solutions', 'task-queue.mjs')), false)
   assert.equal(existsSync(join(home, '.agents', 'skills', 'my-workbench-orca', 'SKILL.md')), true)
 
   const rolesCfg = JSON.parse(readFileSync(join(orcaHome, 'roles.json'), 'utf8'))
   assert.equal(rolesCfg.version, 2)
   assert.equal(rolesCfg.cooldownHours, 5)
+  assert.equal(rolesCfg.intakerMaxConcurrency, 1)
+  assert.equal(rolesCfg.roles.intake, undefined)
   assert.deepEqual(rolesCfg.roles.developer.candidates, [{ agent: '', model: '', effort: '' }])
+
+  const soulText = readFileSync(join(orcaHome, 'intaker-soul.md'), 'utf8')
+  assert.match(soulText, /--environment/)
+  assert.match(soulText, /--on/)
+  assert.match(soulText, /intakerMaxConcurrency/)
+  assert.match(soulText, /worktree ps/)
+
+  const orchPrompt = readFileSync(join(orcaHome, 'orchestrator.md'), 'utf8')
+  assert.doesNotMatch(orchPrompt, /Use `task-queue\.mjs`/)
+  assert.doesNotMatch(orchPrompt, /Existing `\.oxbench\/`/)
+  assert.match(orchPrompt, /intaker-soul\.md/)
 
   const devPrompt = readFileSync(join(orcaHome, 'roles', 'developer.md'), 'utf8')
   assert.doesNotMatch(devPrompt, /Adapted from \[oh-my-opencode-slim\]/)
   assert.match(devPrompt, /## Orca worker boundaries/)
   assert.match(devPrompt, /## Disciplines/)
+
+  const orcaSkill = readFileSync(join(home, '.agents', 'skills', 'my-workbench-orca', 'SKILL.md'), 'utf8')
+  assert.match(orcaSkill, /7 specialist/)
+  assert.match(orcaSkill, /intaker-soul\.md/)
 
   const pluginManifest = JSON.parse(readFileSync(join(orcaHome, 'plugin', 'orca-plugin.json'), 'utf8'))
   const mcpServer = pluginManifest.contributes.mcpServers[0]
@@ -255,14 +292,18 @@ test('--orca --force migrates v1 roles.json, preserves fallback chains, and leav
   assert.equal(runCli(['--orca']).status, 0)
 
   const rolesPath = join(orcaHome, 'roles.json')
-  // Legacy v1 single-model shape
+  // Legacy v1 single-model shape plus stale task-queue.mjs and intake.md
+  writeFileSync(join(orcaHome, 'my-workbench-solutions', 'task-queue.mjs'), '// stale\n', 'utf8')
+  writeFileSync(join(orcaHome, 'roles', 'intake.md'), '# stale intake\n', 'utf8')
   writeFileSync(
     rolesPath,
     JSON.stringify({
       version: 1,
+      intakerMaxConcurrency: 3,
       roles: {
         developer: { agent: 'codex', model: 'gpt-6.2-sol', effort: 'high' },
         designer: { agent: 'opencode', model: 'anthropic/claude-sonnet', effort: 'high' },
+        intake: { agent: 'opencode', model: 'anthropic/claude-sonnet', effort: '' },
         oracle: { agent: 'zcode', model: '', effort: '' },
       },
     }, null, 2),
@@ -271,12 +312,16 @@ test('--orca --force migrates v1 roles.json, preserves fallback chains, and leav
 
   const forceRun = runCli(['--orca', '--force'])
   assert.equal(forceRun.status, 0)
+  assert.equal(existsSync(join(orcaHome, 'my-workbench-solutions', 'task-queue.mjs')), false)
+  assert.equal(existsSync(join(orcaHome, 'roles', 'intake.md')), false)
   const afterForce = JSON.parse(readFileSync(rolesPath, 'utf8'))
   assert.equal(afterForce.version, 2)
   assert.equal(afterForce.cooldownHours, 5)
+  assert.equal(afterForce.intakerMaxConcurrency, 3)
   assert.deepEqual(afterForce.roles.developer.candidates, [{ agent: 'codex', model: 'gpt-6.2-sol', effort: 'high' }])
   assert.deepEqual(afterForce.roles.ui.candidates, [{ agent: 'opencode', model: 'anthropic/claude-sonnet', effort: 'high' }])
   assert.equal(afterForce.roles.designer, undefined)
+  assert.equal(afterForce.roles.intake, undefined)
   assert.deepEqual(afterForce.roles.oracle.candidates, [{ agent: 'zcode', model: '', effort: '' }])
   assert.deepEqual(afterForce.roles.explorer.candidates, [{ agent: '', model: '', effort: '' }])
 
@@ -593,10 +638,11 @@ test('remote sync builds POSIX payload and syncs via Orca environment and direct
 
   const payload = core.buildRemoteSyncPayload(orcaHome)
   assert.equal(payload.fileCount, core.REMOTE_ORCA_FILES.length)
-  assert.equal(payload.fileCount, 19)
+  assert.equal(payload.fileCount, 18)
   assert.match(payload.sha256, /^[0-9a-f]{64}$/)
   const skillTpl = core.buildRemoteSkillTemplate()
   assert.match(skillTpl, /\{\{REMOTE_ORCA_ROOT\}\}/)
+  assert.match(skillTpl, /intaker-soul\.md/)
   assert.doesNotMatch(skillTpl, /[A-Za-z]:\\/)
 
   const dispatchScript = join(orcaHome, 'my-workbench-solutions', 'orca-dispatch.mjs')
@@ -608,10 +654,13 @@ test('remote sync builds POSIX payload and syncs via Orca environment and direct
   assert.equal(envSync.status, 0, envSync.stderr + envSync.stdout)
   const envResult = JSON.parse(envSync.stdout)
   assert.equal(envResult.ok, true)
-  assert.equal(envResult.fileCount, 19)
+  assert.equal(envResult.fileCount, 18)
   assert.equal(existsSync(join(fakeRemoteHome, '.my-workbench', 'orca', 'orchestrator.md')), true)
+  assert.equal(existsSync(join(fakeRemoteHome, '.my-workbench', 'orca', 'intaker-soul.md')), true)
   assert.equal(existsSync(join(fakeRemoteHome, '.my-workbench', 'orca', 'roles', 'ui.md')), true)
+  assert.equal(existsSync(join(fakeRemoteHome, '.my-workbench', 'orca', 'roles', 'intake.md')), false)
   assert.equal(existsSync(join(fakeRemoteHome, '.my-workbench', 'orca', 'my-workbench-solutions', 'orca-dispatch.mjs')), true)
+  assert.equal(existsSync(join(fakeRemoteHome, '.my-workbench', 'orca', 'my-workbench-solutions', 'task-queue.mjs')), false)
   const remoteSkill = readFileSync(join(fakeRemoteHome, '.agents', 'skills', 'my-workbench-orca', 'SKILL.md'), 'utf8')
   assert.doesNotMatch(remoteSkill, /\{\{REMOTE_ORCA_ROOT\}\}/)
   assert.doesNotMatch(remoteSkill, /[A-Za-z]:\\/)
@@ -784,6 +833,319 @@ test('queryAgentModels enriches local opencode effortsKnown=false models from op
     const remoteById = Object.fromEntries(remoteList[0].models.map((m) => [m.id, m]))
     assert.deepEqual(remoteById['zhipuai-coding-plan/glm-5.3'].efforts, [])
     assert.equal(remoteById['zhipuai-coding-plan/glm-5.3'].effortsKnown, false)
+  } finally {
+    for (const k of envKeys) {
+      if (saved[k] === undefined) delete process.env[k]
+      else process.env[k] = saved[k]
+    }
+  }
+})
+
+test('orca-dispatch and MCP forward --item to worker-start and send, and reject invalid item IDs', async (t) => {
+  const { project, orcaHome, logFile, env, runCli } = setupSandbox(t)
+  assert.equal(runCli(['--orca']).status, 0)
+
+  const dispatchScript = join(orcaHome, 'my-workbench-solutions', 'orca-dispatch.mjs')
+  const single = spawnSync(
+    process.execPath,
+    [dispatchScript, 'dispatch', '--role', 'developer', '--item', '12', '--brief', 'Implement item 12'],
+    { cwd: project, env, encoding: 'utf8' },
+  )
+  assert.equal(single.status, 0, single.stderr + single.stdout)
+  assert.equal(JSON.parse(single.stdout).dispatches[0].item, '12')
+
+  const batchFile = join(project, 'tasks.json')
+  writeFileSync(
+    batchFile,
+    JSON.stringify({
+      worktree: 'name:item-12',
+      item: 12,
+      tasks: [
+        { role: 'explorer', brief: 'Recon item 12' },
+        { role: 'oracle', item: 15, brief: 'Override item 15' },
+      ],
+    }),
+    'utf8',
+  )
+  const batch = spawnSync(
+    process.execPath,
+    [dispatchScript, 'batch', '--file', batchFile],
+    { cwd: project, env, encoding: 'utf8' },
+  )
+  assert.equal(batch.status, 0, batch.stderr + batch.stdout)
+  const batchData = JSON.parse(batch.stdout)
+  assert.equal(batchData.dispatches[0].item, '12')
+  assert.equal(batchData.dispatches[1].item, '15')
+
+  const sent = spawnSync(
+    process.execPath,
+    [dispatchScript, 'send', '--to', 'dispatch:disp_1', '--item', '12', '--subject', 'Follow-up', '--body', 'Check again'],
+    { cwd: project, env, encoding: 'utf8' },
+  )
+  assert.equal(sent.status, 0, sent.stderr + sent.stdout)
+
+  const badItem = spawnSync(
+    process.execPath,
+    [dispatchScript, 'dispatch', '--role', 'developer', '--item', 'abc', '--brief', 'Invalid item'],
+    { cwd: project, env, encoding: 'utf8' },
+  )
+  assert.notEqual(badItem.status, 0)
+  assert.match(badItem.stderr, /Invalid Orca item ID/)
+
+  const badRole = spawnSync(
+    process.execPath,
+    [dispatchScript, 'dispatch', '--role', 'intake', '--brief', 'Retired role'],
+    { cwd: project, env, encoding: 'utf8' },
+  )
+  assert.notEqual(badRole.status, 0)
+
+  const calls = readFileSync(logFile, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+  const wsCalls = calls.filter((c) => c.args[0] === 'orchestration' && c.args[1] === 'worker-start')
+  const itemOf = (c) => c.args[c.args.indexOf('--item') + 1]
+  assert.equal(itemOf(wsCalls[0]), '12')
+  const reconCall = wsCalls.find((c) => String(c.specContent || '').includes('Recon item 12'))
+  const overrideCall = wsCalls.find((c) => String(c.specContent || '').includes('Override item 15'))
+  assert.equal(itemOf(reconCall), '12')
+  assert.equal(itemOf(overrideCall), '15')
+  const sendCall = calls.find((c) => c.args[0] === 'orchestration' && c.args[1] === 'send')
+  assert.equal(sendCall.args[sendCall.args.indexOf('--item') + 1], '12')
+
+  const serverPath = join(orcaHome, 'plugin', 'mcp', 'server.mjs')
+  const child = spawn(process.execPath, [serverPath], { cwd: project, env, stdio: ['pipe', 'pipe', 'pipe'] })
+  const closed = new Promise((resolveClose) => child.once('close', resolveClose))
+  const rl = createInterface({ input: child.stdout })
+  const pending = new Map()
+  rl.on('line', (line) => {
+    const msg = JSON.parse(line)
+    const resolveReq = pending.get(msg.id)
+    if (resolveReq) {
+      pending.delete(msg.id)
+      resolveReq(msg)
+    }
+  })
+  let nextId = 1
+  const request = (method, params) => new Promise((resolveReq) => {
+    const id = nextId++
+    pending.set(id, resolveReq)
+    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n')
+  })
+
+  try {
+    await request('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'test', version: '1.0' } })
+    const dispatchRes = await request('tools/call', {
+      name: 'workbench_dispatch',
+      arguments: {
+        cwd: project,
+        item: 21,
+        tasks: [{ role: 'developer', brief: 'MCP item test' }],
+      },
+    })
+    assert.notEqual(dispatchRes.result.isError, true)
+    assert.equal(JSON.parse(dispatchRes.result.content[0].text).dispatches[0].item, '21')
+
+    const listRes = await request('tools/call', {
+      name: 'workbench_list_roles',
+      arguments: {},
+    })
+    assert.notEqual(listRes.result.isError, true)
+    assert.equal(JSON.parse(listRes.result.content[0].text).intakerMaxConcurrency, 1)
+
+    const sendRes = await request('tools/call', {
+      name: 'workbench_send',
+      arguments: {
+        cwd: project,
+        to: 'dispatch:disp_2',
+        item: 21,
+        subject: 'MCP follow-up',
+        body: 'Verify item link',
+      },
+    })
+    assert.notEqual(sendRes.result.isError, true)
+  } finally {
+    rl.close()
+    try { child.stdin.end() } catch {}
+    await closed
+  }
+
+  const afterCalls = readFileSync(logFile, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+  const lastWs = afterCalls.findLast((c) => c.args[0] === 'orchestration' && c.args[1] === 'worker-start')
+  assert.equal(lastWs.args[lastWs.args.indexOf('--item') + 1], '21')
+  const lastSend = afterCalls.findLast((c) => c.args[0] === 'orchestration' && c.args[1] === 'send')
+  assert.equal(lastSend.args[lastSend.args.indexOf('--item') + 1], '21')
+})
+
+test('queryIntakerBot and syncIntakerModel detect intaker and skip cooled-down primary', async (t) => {
+  const { project, orcaHome, logFile, env, runCli } = setupSandbox(t)
+  assert.equal(runCli(['--orca']).status, 0)
+
+  writeFileSync(
+    join(orcaHome, 'roles.json'),
+    JSON.stringify({
+      version: 2,
+      cooldownHours: 5,
+      roles: {
+        orchestrator: {
+          candidates: [
+            { agent: 'codex', model: 'gpt-6.3-astra', effort: 'high' },
+            { agent: 'opencode', model: 'anthropic/claude-sonnet', effort: 'medium' },
+          ],
+        },
+      },
+    }, null, 2),
+    'utf8',
+  )
+
+  const core = await import(pathToFileURL(join(orcaHome, 'plugin', 'mcp', 'orca-core.mjs')).href)
+  const envKeys = ['MY_WORKBENCH_TEST_ORCA_BIN', 'MY_WORKBENCH_TEST_ORCA_SCRIPT', 'FAKE_ORCA_LOG', 'FAKE_ORCA_BOTS']
+  const saved = Object.fromEntries(envKeys.map((k) => [k, process.env[k]]))
+  process.env.MY_WORKBENCH_TEST_ORCA_BIN = env.MY_WORKBENCH_TEST_ORCA_BIN
+  process.env.MY_WORKBENCH_TEST_ORCA_SCRIPT = env.MY_WORKBENCH_TEST_ORCA_SCRIPT
+  process.env.FAKE_ORCA_LOG = env.FAKE_ORCA_LOG
+
+  try {
+    process.env.FAKE_ORCA_BOTS = '[]'
+    const missing = await core.queryIntakerBot({ root: orcaHome, cwd: project })
+    assert.equal(missing.present, false)
+    assert.equal(missing.soulFilePresent, true)
+    assert.match(missing.soulLoader, /intaker-soul\.md/)
+
+    process.env.FAKE_ORCA_BOTS = JSON.stringify([
+      { name: 'intaker', agent: 'codex', model: 'gpt-6.3-astra', effort: 'high' },
+    ])
+    const present = await core.queryIntakerBot({ root: orcaHome, cwd: project })
+    assert.equal(present.present, true)
+    assert.equal(present.agent, 'codex')
+    assert.equal(present.model, 'gpt-6.3-astra')
+    assert.equal(present.effort, 'high')
+
+    const syncPrimary = await core.syncIntakerModel({ root: orcaHome, cwd: project })
+    assert.equal(syncPrimary.ok, true)
+    assert.equal(syncPrimary.agent, 'codex')
+    assert.equal(syncPrimary.model, 'gpt-6.3-astra')
+    assert.equal(syncPrimary.effort, 'high')
+    assert.equal(syncPrimary.candidateIndex, 0)
+
+    core.markCandidateCooldown({ agent: 'codex', model: 'gpt-6.3-astra', reason: 'quota' }, { root: orcaHome })
+    const syncFallback = await core.syncIntakerModel({ root: orcaHome, cwd: project })
+    assert.equal(syncFallback.ok, true)
+    assert.equal(syncFallback.agent, 'opencode')
+    assert.equal(syncFallback.model, 'anthropic/claude-sonnet')
+    assert.equal(syncFallback.effort, 'medium')
+    assert.equal(syncFallback.candidateIndex, 1)
+
+    const calls = readFileSync(logFile, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+    const botSetCalls = calls.filter((c) => c.args[0] === 'bot' && c.args[1] === 'set')
+    assert.equal(botSetCalls.length, 2)
+    assert.ok(botSetCalls[0].args.includes('intaker'))
+    assert.ok(botSetCalls[1].args.includes('opencode'))
+    assert.ok(botSetCalls[1].args.includes('anthropic/claude-sonnet'))
+
+    // Concurrency persistence & validation
+    assert.equal(missing.maxConcurrency, 1)
+    assert.throws(() => core.saveIntakerConcurrency(0, orcaHome), /1 to 4/)
+    assert.throws(() => core.saveIntakerConcurrency(5, orcaHome), /1 to 4/)
+    assert.throws(() => core.saveIntakerConcurrency('abc', orcaHome), /1 to 4/)
+    const savedCfg = core.saveIntakerConcurrency(3, orcaHome)
+    assert.equal(savedCfg.intakerMaxConcurrency, 3)
+    const afterSave = await core.queryIntakerBot({ root: orcaHome, cwd: project })
+    assert.equal(afterSave.maxConcurrency, 3)
+  } finally {
+    for (const k of envKeys) {
+      if (saved[k] === undefined) delete process.env[k]
+      else process.env[k] = saved[k]
+    }
+  }
+})
+
+test('remote dispatch --on with --item auto-links via bot item link and remote send omits --item', (t) => {
+  const { project, orcaHome, logFile, env, runCli } = setupSandbox(t)
+  assert.equal(runCli(['--orca']).status, 0)
+
+  const dispatchScript = join(orcaHome, 'my-workbench-solutions', 'orca-dispatch.mjs')
+  const remoteRes = spawnSync(
+    process.execPath,
+    [
+      dispatchScript,
+      'dispatch',
+      '--role', 'developer',
+      '--on', '192.168.84.129',
+      '--worktree', 'path:/home/dev/app',
+      '--item', '12',
+      '--brief', 'Remote item 12',
+    ],
+    { cwd: project, env, encoding: 'utf8' },
+  )
+  assert.equal(remoteRes.status, 0, remoteRes.stderr + remoteRes.stdout)
+  const parsed = JSON.parse(remoteRes.stdout)
+  assert.equal(parsed.ok, true)
+  assert.equal(parsed.dispatches[0].item, '12')
+  assert.equal(parsed.dispatches[0].itemLinked, true)
+  assert.equal(parsed.dispatches[0].itemLinkError, null)
+
+  const sendRes = spawnSync(
+    process.execPath,
+    [
+      dispatchScript,
+      'send',
+      '--on', '192.168.84.129',
+      '--to', 'dispatch:disp_codex',
+      '--item', '12',
+      '--subject', 'Remote follow-up',
+      '--body', 'Check tests',
+    ],
+    { cwd: project, env, encoding: 'utf8' },
+  )
+  assert.equal(sendRes.status, 0, sendRes.stderr + sendRes.stdout)
+
+  const calls = readFileSync(logFile, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+  const wsCall = calls.find((c) => c.args[0] === 'orchestration' && c.args[1] === 'worker-start')
+  assert.ok(wsCall.args.includes('--on'))
+  assert.equal(wsCall.args.includes('--item'), false)
+  const linkCall = calls.find((c) => c.args[0] === 'bot' && c.args[1] === 'item' && c.args[2] === 'link')
+  assert.ok(linkCall)
+  assert.equal(linkCall.args[3], '12')
+  assert.equal(linkCall.args[4], 'dispatch:disp_codex')
+  const sendCall = calls.find((c) => c.args[0] === 'orchestration' && c.args[1] === 'send')
+  assert.ok(sendCall.args.includes('--on'))
+  assert.equal(sendCall.args.includes('--item'), false)
+})
+
+test('copyTextToClipboard writes UTF-8 text to stdin and reports failures', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'my-workbench-clip-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const script = join(dir, 'fake-clip.mjs')
+  const out = join(dir, 'captured.txt')
+  writeFileSync(
+    script,
+    `import { readFileSync, writeFileSync } from 'node:fs'
+if (process.env.FAKE_CLIP_FAIL === '1') {
+  console.error('clipboard denied')
+  process.exit(1)
+}
+writeFileSync(process.env.FAKE_CLIP_OUT, readFileSync(0, 'utf8'), 'utf8')
+`,
+    'utf8',
+  )
+  const core = await import(pathToFileURL(join(repo, 'backends', 'orca', 'plugin', 'mcp', 'orca-core.mjs')).href)
+  const envKeys = ['MY_WORKBENCH_TEST_CLIPBOARD_BIN', 'MY_WORKBENCH_TEST_CLIPBOARD_SCRIPT', 'FAKE_CLIP_OUT', 'FAKE_CLIP_FAIL']
+  const saved = Object.fromEntries(envKeys.map((k) => [k, process.env[k]]))
+  process.env.MY_WORKBENCH_TEST_CLIPBOARD_BIN = process.execPath
+  process.env.MY_WORKBENCH_TEST_CLIPBOARD_SCRIPT = script
+  process.env.FAKE_CLIP_OUT = out
+  try {
+    const emptyRes = await core.copyTextToClipboard('')
+    assert.equal(emptyRes.ok, false)
+
+    process.env.FAKE_CLIP_FAIL = '0'
+    const loader = core.buildIntakerSoulLoader()
+    const okRes = await core.copyTextToClipboard(loader)
+    assert.deepEqual(okRes, { ok: true, error: null })
+    assert.equal(readFileSync(out, 'utf8'), loader)
+
+    process.env.FAKE_CLIP_FAIL = '1'
+    const failRes = await core.copyTextToClipboard(loader)
+    assert.equal(failRes.ok, false)
+    assert.match(failRes.error, /clipboard denied/)
   } finally {
     for (const k of envKeys) {
       if (saved[k] === undefined) delete process.env[k]

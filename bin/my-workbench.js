@@ -161,7 +161,7 @@ ChatGPT / Codex target (opt-in only; local runtime, always user-level)
 
 Orca target (opt-in only; cross-CLI orchestration, always user-level)
   --orca                  install ~/.my-workbench/orca/ (or MY_WORKBENCH_ORCA_ROOT):
-                          orchestrator policy, 8 role prompts, roles.json routing table,
+                          orchestrator policy, intaker-soul.md, 7 role prompts, roles.json routing table,
                           orca-dispatch.mjs, offline Orca plugin (panel + MCP server), and
                           ~/.agents/skills/my-workbench-orca/SKILL.md
 
@@ -783,19 +783,21 @@ function copyEntries(set, entries, targetRoot, dest, opts, counts) {
  * refreshes on every run (skip-if-exists would freeze the first deploy), and
  * model-setting preservation never matches these destinations.
  */
-function installSolutions(configRoot, opts, counts) {
+function installSolutions(configRoot, opts, counts, { exclude } = {}) {
   if (!existsSync(SOLUTIONS_SRC)) {
     console.warn("warn: agents/solutions/ is missing in this installation, skipped");
     return;
   }
-  walk(SOLUTIONS_SRC, SOLUTIONS_SRC, (file) =>
+  walk(SOLUTIONS_SRC, SOLUTIONS_SRC, (file) => {
+    const rel = relative(SOLUTIONS_SRC, file).split(sep).join("/");
+    if (exclude?.has(rel)) return;
     writeAgent(
       join(configRoot, SOLUTIONS_DEST_DIR, relative(SOLUTIONS_SRC, file)),
       readFileSync(file, "utf8"),
       { ...opts, regenerate: true },
       counts,
-    ),
-  );
+    );
+  });
 }
 
 /**
@@ -859,6 +861,11 @@ function loadBackend(name) {
   return { agents };
 }
 
+/** Agents intentionally omitted from a backend roster (e.g. Orca replaces queue intake with its native intaker bot). */
+const BACKEND_OMITTED_AGENTS = {
+  orca: new Set(["intake"]),
+};
+
 /** Orphan prompts and missing reference translations are source errors. */
 function agentSourceProblems() {
   const problems = [];
@@ -868,6 +875,10 @@ function agentSourceProblems() {
     const roster = agentRoster(backend);
     for (const [name, record] of Object.entries(roster)) {
       names.add(name);
+      if (BACKEND_OMITTED_AGENTS[backend]?.has(name)) {
+        problems.push(`agent '${name}' must be omitted from ${backend} roster`);
+        continue;
+      }
       if (typeof record.description !== "string" || !record.description.trim()) problems.push(`agent '${name}' has no ${backend} description`);
       const lines = record.frontmatter;
       if (backend === "orca" && lines === null) continue;
@@ -878,6 +889,7 @@ function agentSourceProblems() {
   }
   for (const backend of backendNames) {
     for (const name of names) {
+      if (BACKEND_OMITTED_AGENTS[backend]?.has(name)) continue;
       if (!(name in agentRoster(backend))) problems.push(`agent '${name}' is missing from ${backend} roster`);
     }
   }
@@ -1526,7 +1538,8 @@ function renderOrcaSkill(root) {
   return readFileSync(join(PKG_ROOT, "backends", "orca", "SKILL.md"), "utf8")
     .replace("{{policy-path}}", toSlash(join(root, "orchestrator.md")))
     .replace("{{dispatch-script}}", toSlash(join(root, SOLUTIONS_DEST_DIR, "orca-dispatch.mjs")))
-    .replace("{{roles-config-path}}", toSlash(join(root, "roles.json")));
+    .replace("{{roles-config-path}}", toSlash(join(root, "roles.json")))
+    .replace("{{intaker-soul-path}}", toSlash(join(root, "intaker-soul.md")));
 }
 
 function applyOrca(opts, counts) {
@@ -1535,10 +1548,22 @@ function applyOrca(opts, counts) {
   const display = codexDisplayOptions(root, opts);
   const outputs = orcaOutputs(usedSlots);
   const homeDisplay = { ...opts, displayRoot: homedir(), displayPrefix: "~/" };
-  console.log(`\n${root}/  (Orca: cross-CLI orchestration, roles, solutions, Orca plugin)`);
+  console.log(`\n${root}/  (Orca: cross-CLI orchestration, roles, intaker policy, solutions, Orca plugin)`);
   for (const [rel, text] of outputs) writeAgent(join(root, rel), text, display, counts);
+  writeAgent(
+    join(root, "intaker-soul.md"),
+    readFileSync(join(PKG_ROOT, "backends", "orca", "intaker-soul.md"), "utf8"),
+    { ...display, preserve: false, regenerate: true },
+    counts,
+  );
   writeOrcaRolesConfig(root, display, opts, counts);
-  installSolutions(root, display, counts);
+  installSolutions(root, display, counts, { exclude: new Set(["task-queue.mjs"]) });
+  if (!opts.dryRun) {
+    rmSync(join(root, SOLUTIONS_DEST_DIR, "task-queue.mjs"), { force: true });
+    if (opts.force) {
+      rmSync(join(root, "roles", "intake.md"), { force: true });
+    }
+  }
   writeAgent(
     join(root, SOLUTIONS_DEST_DIR, "orca-dispatch.mjs"),
     readFileSync(join(PKG_ROOT, "backends", "orca", "orca-dispatch.mjs"), "utf8"),

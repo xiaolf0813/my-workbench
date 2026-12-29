@@ -45,6 +45,7 @@ Dispatch options
   --effort <level>       Override reasoning effort (requires model)
   --run <run_id>         Existing Run ID
   --deps <json_array>    JSON array of prerequisite Task IDs
+  --item <n>             Link dispatched worker/send to an Orca Bot Item
   --repo <selector>      Repo selector for new worktrees
   --base-branch <ref>    Base branch for new worktrees
   --on <server>          Paired Orca server name
@@ -142,6 +143,7 @@ async function main() {
         case "--deps": task.deps = JSON.parse(takeValue(rest, i++, arg)); break;
         case "--repo": task.repo = takeValue(rest, i++, arg); break;
         case "--base-branch": task.baseBranch = takeValue(rest, i++, arg); break;
+        case "--item": task.item = takeValue(rest, i++, arg); break;
         case "--on": task.on = takeValue(rest, i++, arg); break;
         case "--placement": task.placement = takeValue(rest, i++, arg); break;
         case "--keep-open": task.keepOpen = true; break;
@@ -159,10 +161,12 @@ async function main() {
   if (cmd === "batch") {
     let file;
     let worktree;
+    let item;
     for (let i = 0; i < rest.length; i++) {
       const arg = rest[i];
       if (arg === "--file") file = takeValue(rest, i++, arg);
       else if (arg === "--worktree") worktree = takeValue(rest, i++, arg);
+      else if (arg === "--item") item = takeValue(rest, i++, arg);
       else if (arg === "--root") rootOverride = takeValue(rest, i++, arg);
       else throw new Error(`Unknown option for batch: ${arg}`);
     }
@@ -173,6 +177,7 @@ async function main() {
     const result = await core.dispatchTasks(tasks, {
       root: core.orcaRoot(rootOverride),
       worktree: worktree ?? parsed?.worktree,
+      item: item ?? parsed?.item,
     });
     console.log(JSON.stringify(result, null, 2));
     if (!result.ok) process.exitCode = 1;
@@ -192,6 +197,7 @@ async function main() {
         case "--body-file": bodyFile = takeValue(rest, i++, arg); break;
         case "--type": opts.type = takeValue(rest, i++, arg); break;
         case "--thread-id": opts.threadId = takeValue(rest, i++, arg); break;
+        case "--item": opts.item = takeValue(rest, i++, arg); break;
         case "--on": opts.on = takeValue(rest, i++, arg); break;
         case "--interrupt": opts.interrupt = true; break;
         case "--root": rootOverride = takeValue(rest, i++, arg); break;

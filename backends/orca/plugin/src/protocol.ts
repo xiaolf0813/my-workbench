@@ -4,7 +4,6 @@ export type RoleName =
   | 'developer'
   | 'driver'
   | 'explorer'
-  | 'intake'
   | 'librarian'
   | 'oracle'
   | 'visual'
@@ -80,6 +79,28 @@ export interface WorkspaceContextInfo {
   remoteInstalledAgents: string[] | null
 }
 
+export interface IntakerBotInfo {
+  present: boolean
+  name: string
+  agent: string | null
+  model: string | null
+  effort: string | null
+  maxConcurrency: number
+  soulLoader: string
+  soulFilePresent: boolean
+  error: string | null
+}
+
+export interface SyncIntakerResult {
+  ok: boolean
+  bot: string
+  agent: string
+  model: string | null
+  effort: string | null
+  candidateIndex: number
+  error: string | null
+}
+
 export interface WorkbenchState {
   root: string
   cooldownHours: number
@@ -93,6 +114,7 @@ export interface WorkbenchState {
   policyPresent: boolean
   workspace: WorkspaceContextInfo
   remoteEnvironments: RemoteEnvironmentInfo[]
+  intaker: IntakerBotInfo
 }
 
 export interface SyncRemoteResult {
@@ -157,6 +179,18 @@ declare module 'orca' {
       input: { environmentId: string; worktreeSelector?: string }
       output: SyncRemoteResult
     }
+    'workbench.syncIntakerModel': {
+      input?: Record<string, never>
+      output: SyncIntakerResult
+    }
+    'workbench.saveIntakerConcurrency': {
+      input: { maxConcurrency: number }
+      output: { intaker: IntakerBotInfo }
+    }
+    'workbench.copyIntakerSoul': {
+      input?: Record<string, never>
+      output: { ok: boolean; error: string | null }
+    }
   }
   interface PluginPanelEvents {
     'workbench.rolesChanged': {
@@ -167,6 +201,9 @@ declare module 'orca' {
     }
     'workbench.syncChanged': {
       remoteEnvironments: RemoteEnvironmentInfo[]
+    }
+    'workbench.intakerChanged': {
+      intaker: IntakerBotInfo
     }
     'workbench.stateChanged': {
       state: WorkbenchState

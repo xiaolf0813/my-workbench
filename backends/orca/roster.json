@@ -16,10 +16,6 @@
       "description": "Use when: Locating code or tracing unknown dependencies across files. Do NOT use when: Known single lookup, external facts or edits.",
       "frontmatter": null
     },
-    "intake": {
-      "description": "Use when: User explicitly invokes intake or requests organizing input into queued tasks. Do NOT use when: Internal planning, task execution or unapproved saves.",
-      "frontmatter": null
-    },
     "librarian": {
       "description": "Use when: External sources are needed for current, versioned or unfamiliar behavior. Do NOT use when: Local code location or stable general knowledge.",
       "frontmatter": null

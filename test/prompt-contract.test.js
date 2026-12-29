@@ -3,25 +3,50 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
-const policy = read('agents/prompts/orchestrator.md');
-const routes = new Map(policy.split('\n')
-  .filter(line => /^\| [a-z]+ \|/.test(line))
-  .map(line => {
-    const [, role, include, exclude] = line.split('|').map(cell => cell.trim());
-    assert.ok(include && exclude, role);
-    return [role, { include, exclude }];
-  }));
+const policyTemplate = read('agents/prompts/orchestrator.md');
+
+function renderPolicyFor(backend) {
+  return policyTemplate.replace(/\{\{slot:([a-z0-9-]+)\}\}/g, (_, name) =>
+    read(`backends/${backend}/slots/${name}.md`).replace(/\s+$/, '')
+  );
+}
+
+function parseRoutes(policy) {
+  return new Map(policy.split('\n')
+    .filter(line => /^\| [a-z]+ \|/.test(line))
+    .map(line => {
+      const [, role, include, exclude] = line.split('|').map(cell => cell.trim());
+      assert.ok(include && exclude, role);
+      return [role, { include, exclude }];
+    }));
+}
+
+const routes = parseRoutes(renderPolicyFor('claude'));
 
 for (const backend of ['claude', 'codex', 'opencode', 'zcode', 'orca']) {
   test(backend + ' native routing matches both sides of every policy route', () => {
+    const backendRoutes = parseRoutes(renderPolicyFor(backend));
     const { agents } = JSON.parse(read('backends/' + backend + '/roster.json'));
-    assert.deepEqual(Object.keys(agents).sort(), [...routes.keys()].sort());
-    for (const [role, { include, exclude }] of routes) {
+    assert.deepEqual(Object.keys(agents).sort(), [...backendRoutes.keys()].sort());
+    if (backend === 'orca') {
+      assert.equal(backendRoutes.has('intake'), false);
+    } else {
+      assert.equal(backendRoutes.has('intake'), true);
+    }
+    for (const [role, { include, exclude }] of backendRoutes) {
       const { description } = agents[role];
       assert.ok(description.includes('Use when: ' + include + '. Do NOT use when: ' + exclude + '.'), role);
     }
   });
 }
+
+test('orca orchestrator policy replaces .oxbench task-queue instructions with intaker', () => {
+  const orcaPolicy = renderPolicyFor('orca');
+  assert.doesNotMatch(orcaPolicy, /Use `task-queue\.mjs`/);
+  assert.doesNotMatch(orcaPolicy, /Existing `\.oxbench\/`/);
+  assert.match(orcaPolicy, /intaker/);
+  assert.match(orcaPolicy, /intaker-soul\.md/);
+});
 
 test('visual owns both modes and defaults to read-only analysis', () => {
   const visual = read('agents/prompts/visual.md');

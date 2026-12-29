@@ -153,7 +153,7 @@ test('worker blocks edits on remote workspace, syncs local config, and launches 
     worktreeSelector: 'path:/home/dev/app'
   })
   assert.equal(syncRes.ok, true)
-  assert.equal(syncRes.fileCount, 19)
+  assert.equal(syncRes.fileCount, 18)
   assert.equal(worker.posts.some((p) => p.event === 'workbench.syncChanged'), true)
 
   const after = await worker.request('workbench.load')
@@ -311,4 +311,88 @@ console.log(JSON.stringify({ ok: true, result: {} }))
     }
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('worker syncs intaker model skipping cooled-down primary and rejects on remote workspace', async () => {
+  const future = Date.now() + 5 * 60 * 60 * 1000
+  const host = mockHost({
+    capabilities: ['storage:own', 'workspace:read'],
+    storage: {
+      __testFixture: {
+        root: '~/.my-workbench/orca',
+        policyPresent: true,
+        installedAgents: [
+          { id: 'codex', name: 'Codex', isDefault: true },
+          { id: 'opencode', name: 'OpenCode', isDefault: false }
+        ],
+        roles: {
+          orchestrator: {
+            candidates: [
+              { agent: 'codex', model: 'gpt-6.3-astra', effort: 'high' },
+              { agent: 'opencode', model: 'anthropic/claude-sonnet', effort: 'medium' }
+            ]
+          }
+        },
+        cooldowns: {
+          'codex::gpt-6.3-astra': {
+            key: 'codex::gpt-6.3-astra',
+            agent: 'codex',
+            model: 'gpt-6.3-astra',
+            reason: 'quota exceeded',
+            markedAt: Date.now(),
+            expiresAt: future
+          }
+        },
+        intaker: { present: true, agent: 'codex', model: 'gpt-6.3-astra', effort: 'high' }
+      }
+    }
+  })
+  const worker = await mountWorker(main, { host })
+  const res = await worker.request('workbench.syncIntakerModel', {})
+  assert.equal(res.ok, true)
+  assert.equal(res.bot, 'intaker')
+  assert.equal(res.agent, 'opencode')
+  assert.equal(res.model, 'anthropic/claude-sonnet')
+  assert.equal(res.effort, 'medium')
+  assert.equal(res.candidateIndex, 1)
+  assert.equal(worker.posts.some((p) => p.event === 'workbench.intakerChanged'), true)
+  await worker.deactivate()
+
+  const remoteHost = mockHost({
+    capabilities: ['storage:own', 'workspace:read'],
+    storage: {
+      __testFixture: {
+        root: '~/.my-workbench/orca',
+        policyPresent: true,
+        workspace: { mode: 'remote', environmentId: 'env-1', environmentName: '192.168.84.129' }
+      }
+    }
+  })
+  const remoteWorker = await mountWorker(main, { host: remoteHost })
+  await assert.rejects(remoteWorker.request('workbench.syncIntakerModel', {}), /read-only/)
+  await assert.rejects(remoteWorker.request('workbench.saveIntakerConcurrency', { maxConcurrency: 2 }), /read-only/)
+  await remoteWorker.deactivate()
+})
+
+test('worker saves and validates intaker maxConcurrency', async () => {
+  const host = mockHost({
+    capabilities: ['storage:own', 'workspace:read'],
+    storage: { __testFixture: { root: '~/.my-workbench/orca', policyPresent: true } }
+  })
+  const worker = await mountWorker(main, { host })
+  const initial = await worker.request('workbench.load')
+  assert.equal(initial.intaker.maxConcurrency, 1)
+
+  const saved = await worker.request('workbench.saveIntakerConcurrency', { maxConcurrency: 3 })
+  assert.equal(saved.intaker.maxConcurrency, 3)
+  assert.equal(worker.posts.some((p) => p.event === 'workbench.intakerChanged'), true)
+
+  const reloaded = await worker.request('workbench.load')
+  assert.equal(reloaded.intaker.maxConcurrency, 3)
+
+  await assert.rejects(worker.request('workbench.saveIntakerConcurrency', { maxConcurrency: 0 }), /1 to 4/)
+  await assert.rejects(worker.request('workbench.saveIntakerConcurrency', { maxConcurrency: 5 }), /1 to 4/)
+  const copyRes = await worker.request('workbench.copyIntakerSoul', {})
+  assert.deepEqual(copyRes, { ok: true, error: null })
+  await worker.deactivate()
 })

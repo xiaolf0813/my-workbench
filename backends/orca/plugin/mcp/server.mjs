@@ -37,7 +37,7 @@ const TOOLS = [
   {
     name: "workbench_list_roles",
     description:
-      "List all configured MyWorkbench roles (orchestrator and 8 specialists) with their Orca agent CLI, model, and reasoning effort.",
+      "List all configured MyWorkbench roles (orchestrator and 7 specialists) with their Orca agent CLI, model, and reasoning effort.",
     inputSchema: {
       type: "object",
       properties: {},
@@ -90,6 +90,7 @@ const TOOLS = [
               },
               repo: { type: "string", description: "Repo selector when creating a worktree from a folder/multi-repo context." },
               baseBranch: { type: "string", description: "Base branch or ref for new-child/new-top-level worktree." },
+              item: { type: "integer", minimum: 1, description: "Optional Orca Bot Item number to link this worker to." },
               on: { type: "string", description: "Saved paired Orca server name for remote execution." },
               keepOpen: { type: "boolean", description: "Keep the worker open after it reports." },
               placement: { type: "string", description: "Optional Placement line appended to the spec." },
@@ -100,6 +101,11 @@ const TOOLS = [
         worktree: {
           type: "string",
           description: "Target Orca worktree selector shared by all tasks in this batch (defaults to 'current', the coordinator's worktree; e.g. 'name:wt1', 'path:...', 'branch:...'). Per-task worktree overrides this.",
+        },
+        item: {
+          type: "integer",
+          minimum: 1,
+          description: "Optional Orca Bot Item number shared by all tasks in this batch. Per-task item overrides this.",
         },
         cwd: {
           type: "string",
@@ -123,6 +129,7 @@ const TOOLS = [
         type: { type: "string", enum: ["status", "dispatch", "handoff", "question", "merge_ready"] },
         interrupt: { type: "boolean", description: "Interrupt a busy worker's current turn if supported." },
         threadId: { type: "string", description: "Message ID to thread this message under." },
+        item: { type: "integer", minimum: 1, description: "Optional Orca Bot Item number to link this follow-up to." },
         on: { type: "string", description: "Saved paired Orca server name if targeting a remote agent." },
         cwd: { type: "string", description: "Working directory for Orca CLI execution." },
       },
@@ -209,7 +216,13 @@ async function handleToolCall(name, args = {}) {
         content: [
           {
             type: "text",
-            text: JSON.stringify({ root, cooldownHours: config.cooldownHours, roles: config.roles, cooldowns }, null, 2),
+            text: JSON.stringify({
+              root,
+              cooldownHours: config.cooldownHours,
+              intakerMaxConcurrency: config.intakerMaxConcurrency,
+              roles: config.roles,
+              cooldowns,
+            }, null, 2),
           },
         ],
       };
@@ -219,6 +232,7 @@ async function handleToolCall(name, args = {}) {
         root,
         cwd: args.cwd || process.cwd(),
         worktree: args.worktree,
+        item: args.item,
       });
       return {
         isError: !outcome.ok,

@@ -38,6 +38,7 @@
     "backends/orca/roster.json",
     "backends/orca/leaf.md",
     "backends/orca/SKILL.md",
+    "backends/orca/intaker-soul.md",
     "backends/orca/orca-dispatch.mjs",
     "backends/orca/slots/",
     "backends/orca/plugin/orca-plugin.json",

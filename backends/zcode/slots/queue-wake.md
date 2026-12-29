@@ -1,1 +1,0 @@
-If a session ID is present, check `ListSessions` when available. Only a running session counts as working. For enabled timers use `CronCreate(delayMinutes: 2, recurring: false)` with the absolute root, helper and menu ID. Run `wake` there and proceed only on a claim. Register via `timer id cronId`. On null delete that cron. Use `CronDelete` for a timer returned by `reply`.

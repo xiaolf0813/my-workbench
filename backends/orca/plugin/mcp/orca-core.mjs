@@ -10,7 +10,6 @@ export const SPECIALIST_ROLES = [
   "developer",
   "driver",
   "explorer",
-  "intake",
   "librarian",
   "oracle",
   "visual",
@@ -18,10 +17,128 @@ export const SPECIALIST_ROLES = [
 
 export const CONFIGURABLE_ROLES = ["orchestrator", ...SPECIALIST_ROLES];
 
+export const INTAKER_BOT_NAME = "intaker";
+
+export function buildIntakerSoulLoader() {
+  return [
+    "MyWorkbench serial task queue and acceptance bot for Orca.",
+    "Always load and follow `~/.my-workbench/orca/intaker-soul.md` (or `$MY_WORKBENCH_ORCA_ROOT/intaker-soul.md`) before acting.",
+  ].join("\n");
+}
+
+function clipboardCandidates(text) {
+  if (process.env.MY_WORKBENCH_TEST_CLIPBOARD_BIN) {
+    return [{
+      command: process.env.MY_WORKBENCH_TEST_CLIPBOARD_BIN,
+      args: process.env.MY_WORKBENCH_TEST_CLIPBOARD_SCRIPT ? [process.env.MY_WORKBENCH_TEST_CLIPBOARD_SCRIPT] : [],
+    }];
+  }
+  if (process.platform === "win32") {
+    const clip = { command: "clip.exe", args: [] };
+    const ps = {
+      command: "powershell.exe",
+      args: [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "[Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false); Set-Clipboard -Value ([Console]::In.ReadToEnd())",
+      ],
+    };
+    return /^[\x00-\x7F]*$/.test(text) ? [clip, ps] : [ps, clip];
+  }
+  if (process.platform === "darwin") {
+    return [{ command: "pbcopy", args: [] }];
+  }
+  return [
+    { command: "wl-copy", args: [] },
+    { command: "xclip", args: ["-selection", "clipboard"] },
+    { command: "xsel", args: ["--clipboard", "--input"] },
+  ];
+}
+
+export async function copyTextToClipboard(text, { timeoutMs = 10000 } = {}) {
+  if (typeof text !== "string" || !text.length) {
+    return { ok: false, error: "Nothing to copy." };
+  }
+  let lastError = "";
+  for (const cand of clipboardCandidates(text)) {
+    const outcome = await new Promise((resolvePromise) => {
+      let settled = false;
+      let stderr = "";
+      let timedOut = false;
+      const done = (val) => {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        resolvePromise(val);
+      };
+      let child;
+      try {
+        child = spawn(cand.command, cand.args, {
+          stdio: ["pipe", "ignore", "pipe"],
+          windowsHide: true,
+        });
+      } catch (err) {
+        done({ ok: false, error: err?.message || String(err) });
+        return;
+      }
+      const timer = timeoutMs > 0
+        ? setTimeout(() => {
+            timedOut = true;
+            try { child.kill(); } catch {}
+          }, timeoutMs)
+        : null;
+      child.stderr.setEncoding("utf8");
+      child.stderr.on("data", (chunk) => { stderr += chunk; });
+      child.stdin.on("error", () => {});
+      child.on("error", (err) => done({ ok: false, error: err?.message || String(err) }));
+      child.on("close", (code) => {
+        if (timedOut) done({ ok: false, error: `${cand.command} timed out after ${timeoutMs}ms` });
+        else if (code === 0) done({ ok: true, error: null });
+        else done({ ok: false, error: stderr.trim() || `${cand.command} exited with code ${code}` });
+      });
+      child.stdin.end(text, "utf8");
+    });
+    if (outcome.ok) return outcome;
+    lastError = outcome.error;
+  }
+  return { ok: false, error: lastError || "No clipboard command succeeded." };
+}
+
+export function normalizeItemId(value) {
+  if (value === undefined || value === null || value === "") return null;
+  if (typeof value === "number") {
+    if (!Number.isInteger(value) || value < 1) {
+      throw new Error(`Invalid Orca item ID '${value}'. Expected a positive integer.`);
+    }
+    return String(value);
+  }
+  const clean = String(value).trim();
+  if (!/^[1-9]\d*$/.test(clean)) {
+    throw new Error(`Invalid Orca item ID '${value}'. Expected a positive integer.`);
+  }
+  return clean;
+}
+
 export const MAX_PARALLEL_DISPATCH = 4;
 export const MAX_ROLE_CANDIDATES = 5;
 export const DEFAULT_COOLDOWN_HOURS = 5;
 export const DEFAULT_COOLDOWN_MS = DEFAULT_COOLDOWN_HOURS * 60 * 60 * 1000;
+export const DEFAULT_INTAKER_CONCURRENCY = 1;
+export const MAX_INTAKER_CONCURRENCY = 4;
+
+export function normalizeIntakerConcurrency(value, { fallback } = {}) {
+  if (fallback !== undefined && (value === undefined || value === null || value === "")) {
+    return fallback;
+  }
+  const num = typeof value === "number"
+    ? value
+    : (typeof value === "string" && /^[1-9]\d*$/.test(value.trim()) ? Number(value.trim()) : NaN);
+  if (!Number.isInteger(num) || num < 1 || num > MAX_INTAKER_CONCURRENCY) {
+    throw new Error(`intakerMaxConcurrency must be an integer from 1 to ${MAX_INTAKER_CONCURRENCY}.`);
+  }
+  return num;
+}
 
 const COOLDOWN_ERROR_RE =
   /\b(quota|rate[ _-]?limit|too many requests|429|usage[ _-]?limit|limit[ _-]?reached|credit|billing|exhausted|insufficient|overloaded|503|capacity|temporarily unavailable|model[ _-]?(?:unavailable|not[ _-]?available|not[ _-]?found))\b/i;
@@ -37,7 +154,12 @@ export function defaultRolesConfig() {
       candidates: [emptyCandidate()],
     };
   }
-  return { version: 2, cooldownHours: DEFAULT_COOLDOWN_HOURS, roles };
+  return {
+    version: 2,
+    cooldownHours: DEFAULT_COOLDOWN_HOURS,
+    intakerMaxConcurrency: DEFAULT_INTAKER_CONCURRENCY,
+    roles,
+  };
 }
 
 export function orcaRoot(overrideRoot) {
@@ -168,6 +290,14 @@ export function mergeRolesConfig(existing, defaults = defaultRolesConfig()) {
     existing && typeof existing === "object" && typeof existing.cooldownHours === "number" && existing.cooldownHours > 0
       ? existing.cooldownHours
       : defaults.cooldownHours ?? DEFAULT_COOLDOWN_HOURS;
+  let intakerMaxConcurrency = defaults.intakerMaxConcurrency ?? DEFAULT_INTAKER_CONCURRENCY;
+  if (existing && typeof existing === "object" && "intakerMaxConcurrency" in existing) {
+    try {
+      intakerMaxConcurrency = normalizeIntakerConcurrency(existing.intakerMaxConcurrency);
+    } catch {
+      intakerMaxConcurrency = defaults.intakerMaxConcurrency ?? DEFAULT_INTAKER_CONCURRENCY;
+    }
+  }
   const merged = {};
   for (const role of CONFIGURABLE_ROLES) {
     if (role in existingRoles) {
@@ -178,7 +308,7 @@ export function mergeRolesConfig(existing, defaults = defaultRolesConfig()) {
       merged[role] = normalizeRoleEntry(defaults.roles[role]);
     }
   }
-  return { version: 2, cooldownHours, roles: merged };
+  return { version: 2, cooldownHours, intakerMaxConcurrency, roles: merged };
 }
 
 export function readRolesConfig(root = orcaRoot()) {
@@ -229,6 +359,16 @@ export function saveRoleConfig(role, entry, root = orcaRoot()) {
   const validated = validateRoleEntry(role, entry);
   const current = readRolesConfig(root);
   current.roles[role] = validated;
+  const file = join(root, "roles.json");
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, JSON.stringify(current, null, 2) + "\n", "utf8");
+  return current;
+}
+
+export function saveIntakerConcurrency(value, root = orcaRoot()) {
+  const intakerMaxConcurrency = normalizeIntakerConcurrency(value);
+  const current = readRolesConfig(root);
+  current.intakerMaxConcurrency = intakerMaxConcurrency;
   const file = join(root, "roles.json");
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, JSON.stringify(current, null, 2) + "\n", "utf8");
@@ -685,8 +825,8 @@ export async function launchOrchestrator({
   const rolesPath = `${basePath}/roles.json`;
   const dispatchPath = `${basePath}/my-workbench-solutions/orca-dispatch.mjs`;
   const prompt = cleanEnv
-    ? `Load the MyWorkbench Orca orchestration policy at ${policyPath} (synced from local) and act as the primary Orchestrator for this workspace. Route all 8 specialist roles via node "${dispatchPath}" using ${rolesPath}. Briefly confirm you are ready and wait for my request.`
-    : `Load the MyWorkbench Orca orchestration policy at ${policyPath} (or call workbench_get_policy from my-workbench-orca MCP) and act as the primary Orchestrator for this workspace. Route all 8 specialist roles via node "${dispatchPath}" (or workbench_dispatch when Orca session env is forwarded to MCP) using ${rolesPath}. Briefly confirm you are ready and wait for my request.`;
+    ? `Load the MyWorkbench Orca orchestration policy at ${policyPath} (synced from local) and act as the primary Orchestrator for this workspace. Route all 7 specialist roles via node "${dispatchPath}" using ${rolesPath}. Briefly confirm you are ready and wait for my request.`
+    : `Load the MyWorkbench Orca orchestration policy at ${policyPath} (or call workbench_get_policy from my-workbench-orca MCP) and act as the primary Orchestrator for this workspace. Route all 7 specialist roles via node "${dispatchPath}" (or workbench_dispatch when Orca session env is forwarded to MCP) using ${rolesPath}. Briefly confirm you are ready and wait for my request.`;
 
   const attempts = [];
   let lastRes = null;
@@ -790,9 +930,117 @@ export async function launchOrchestrator({
   };
 }
 
+export async function queryIntakerBot({ root = orcaRoot(), cwd = process.cwd(), environment } = {}) {
+  const soulLoader = buildIntakerSoulLoader();
+  const soulFilePresent = existsSync(join(root, "intaker-soul.md"));
+  const maxConcurrency = readRolesConfig(root).intakerMaxConcurrency;
+  const args = ["bot", "list"];
+  if (environment && String(environment).trim() && String(environment).trim() !== "local") {
+    args.push("--environment", String(environment).trim());
+  }
+  args.push("--json");
+  const res = await runOrca(args, { cwd, timeoutMs: 15000 });
+  if (!res.ok) {
+    return {
+      present: false,
+      name: INTAKER_BOT_NAME,
+      agent: null,
+      model: null,
+      effort: null,
+      maxConcurrency,
+      soulLoader,
+      soulFilePresent,
+      error: extractFailureDetail(res),
+    };
+  }
+  const bots = Array.isArray(res.json?.result?.bots) ? res.json.result.bots : [];
+  const targetLower = INTAKER_BOT_NAME.toLowerCase();
+  const match = bots.find((bot) => {
+    if (!bot || typeof bot !== "object") return false;
+    const candidates = [bot.name, bot.id, bot.address];
+    return candidates.some((val) => {
+      if (typeof val !== "string") return false;
+      const lower = val.trim().toLowerCase();
+      return lower === targetLower || lower === `bot:${targetLower}`;
+    });
+  }) || null;
+  if (!match) {
+    return {
+      present: false,
+      name: INTAKER_BOT_NAME,
+      agent: null,
+      model: null,
+      effort: null,
+      maxConcurrency,
+      soulLoader,
+      soulFilePresent,
+      error: null,
+    };
+  }
+  const readStr = (v) => (typeof v === "string" && v.trim() ? v.trim() : null);
+  return {
+    present: true,
+    name: INTAKER_BOT_NAME,
+    agent: readStr(match.agent) ?? readStr(match.defaults?.agent),
+    model: readStr(match.model) ?? readStr(match.defaults?.model),
+    effort: readStr(match.effort) ?? readStr(match.defaults?.effort),
+    maxConcurrency,
+    soulLoader,
+    soulFilePresent,
+    error: null,
+  };
+}
+
+export async function syncIntakerModel({ root = orcaRoot(), cwd = process.cwd(), environment, now = Date.now() } = {}) {
+  const cleanEnv = typeof environment === "string" && environment.trim() && environment.trim() !== "local"
+    ? environment.trim()
+    : "";
+  const config = readRolesConfig(root);
+  const roleCfg = config.roles.orchestrator || { candidates: [emptyCandidate()] };
+  const candidates = await resolveCandidateList(
+    "orchestrator",
+    roleCfg,
+    {},
+    { cwd, environment: cleanEnv || undefined },
+  );
+  const cooldowns = readCooldowns(root, now);
+  const chosen = candidates.find((cand) => {
+    const cd = cooldowns[cand.key];
+    return !cd || cd.expiresAt <= now;
+  });
+  if (!chosen) {
+    const first = candidates[0];
+    return {
+      ok: false,
+      bot: INTAKER_BOT_NAME,
+      agent: first?.agent || "",
+      model: first?.model || null,
+      effort: first?.effort || null,
+      candidateIndex: 0,
+      error: "All orchestrator candidates are on cooldown.",
+    };
+  }
+
+  const args = ["bot", "set"];
+  if (cleanEnv) args.push("--environment", cleanEnv);
+  args.push("--bot", INTAKER_BOT_NAME, "--agent", chosen.agent, "--model", chosen.model || "default");
+  if (chosen.effort) args.push("--effort", chosen.effort);
+  args.push("--json");
+  const res = await runOrca(args, { cwd, timeoutMs: 30000 });
+  return {
+    ok: res.ok,
+    bot: INTAKER_BOT_NAME,
+    agent: chosen.agent,
+    model: chosen.model || null,
+    effort: chosen.effort || null,
+    candidateIndex: chosen.candidateIndex,
+    error: res.ok ? null : extractFailureDetail(res),
+  };
+}
+
 export async function dispatchTasks(
   tasks,
-  { root = orcaRoot(), cwd = process.cwd(), worktree: defaultWorktree, now = Date.now() } = {},
+  { root = orcaRoot(), cwd = process.cwd(), worktree: defaultWorktree, item: defaultItem, now = Date.now() } = {},
 ) {
   if (!Array.isArray(tasks) || tasks.length === 0) {
     throw new Error("At least one task is required.");
@@ -819,10 +1067,15 @@ export async function dispatchTasks(
     }
 
     const roleCfg = config.roles[role];
-    const candidates = await resolveCandidateList(role, roleCfg, task, { cwd });
+    const remoteEnv = task.on ? String(task.on).trim() : "";
+    const candidates = await resolveCandidateList(role, roleCfg, task, {
+      cwd,
+      environment: remoteEnv || undefined,
+    });
     const worktree = typeof task.worktree === "string" && task.worktree.trim()
       ? task.worktree.trim()
       : batchWorktree;
+    const itemId = normalizeItemId(task.item ?? defaultItem);
     const rolePrompt = readRolePrompt(role, root);
     const specContent = buildSpecContent(rolePrompt, brief, task.placement);
     const specFile = writeSpecFile(root, role, specContent);
@@ -832,6 +1085,7 @@ export async function dispatchTasks(
       role,
       candidates,
       worktree,
+      itemId,
       specFile,
       startAt: Math.max(0, Math.floor(Number(task.startCandidateIndex) || 0)),
       ignoreCooldowns: Boolean(task.ignoreCooldowns),
@@ -840,7 +1094,7 @@ export async function dispatchTasks(
 
   const results = await Promise.all(
     prepared.map(async (item) => {
-      const { task, role, candidates, worktree, specFile, startAt, ignoreCooldowns } = item;
+      const { task, role, candidates, worktree, itemId, specFile, startAt, ignoreCooldowns } = item;
       const attempts = [];
       let lastRes = null;
 
@@ -892,6 +1146,7 @@ export async function dispatchTasks(
         }
         if (task.repo) args.push("--repo", String(task.repo).trim());
         if (task.baseBranch) args.push("--base-branch", String(task.baseBranch).trim());
+        if (itemId && !task.on) args.push("--item", itemId);
         if (task.keepOpen) args.push("--keep-open");
         if (task.retryOf) args.push("--retry-of", String(task.retryOf).trim());
         if (typeof task.timeoutMs === "number" && task.timeoutMs > 0) {
@@ -902,6 +1157,22 @@ export async function dispatchTasks(
         const res = await runOrca(args, { cwd, timeoutMs: 120000 });
         lastRes = res;
         if (res.ok) {
+          let itemLinked = null;
+          let itemLinkError = null;
+          if (itemId && task.on) {
+            const dispatchId = res.json?.result?.dispatchId ?? res.json?.result?.dispatch?.id ?? null;
+            if (dispatchId) {
+              const linkRes = await runOrca(
+                ["bot", "item", "link", itemId, `dispatch:${String(dispatchId).trim()}`, "--json"],
+                { cwd, timeoutMs: 15000 },
+              );
+              itemLinked = linkRes.ok;
+              itemLinkError = linkRes.ok ? null : extractFailureDetail(linkRes);
+            } else {
+              itemLinked = false;
+              itemLinkError = "Remote worker-start returned no dispatchId to link.";
+            }
+          }
           attempts.push({
             candidateIndex: cand.candidateIndex,
             agent: cand.agent,
@@ -918,6 +1189,8 @@ export async function dispatchTasks(
             candidateIndex: cand.candidateIndex,
             remainingCandidates: Math.max(0, candidates.length - idx - 1),
             worktree,
+            item: itemId,
+            ...(itemLinked !== null ? { itemLinked, itemLinkError } : {}),
             specFile,
             exitCode: res.exitCode,
             receipt: res.json,
@@ -959,6 +1232,7 @@ export async function dispatchTasks(
         candidateIndex: lastAttempt?.candidateIndex ?? startAt,
         remainingCandidates: 0,
         worktree,
+        item: itemId,
         specFile,
         exitCode: lastRes?.exitCode ?? 1,
         receipt: lastRes?.json ?? null,
@@ -976,13 +1250,14 @@ export async function dispatchTasks(
 }
 
 export async function sendToWorker(
-  { to, subject, body, type, interrupt, threadId, on, cwd = process.cwd() },
+  { to, subject, body, type, interrupt, threadId, item, on, cwd = process.cwd() },
   { root = orcaRoot() } = {},
 ) {
   if (!to || !String(to).trim()) throw new Error("'to' (e.g. dispatch:<id>) is required.");
   if (!subject || !String(subject).trim()) throw new Error("'subject' is required.");
   if (!body || !String(body).trim()) throw new Error("'body' is required.");
 
+  const itemId = normalizeItemId(item);
   const bodyFile = writeSpecFile(root, "mail", String(body).trim() + "\n");
   const args = [
     "orchestration",
@@ -997,6 +1272,7 @@ export async function sendToWorker(
   if (type) args.push("--type", String(type).trim());
   if (interrupt) args.push("--interrupt");
   if (threadId) args.push("--thread-id", String(threadId).trim());
+  if (itemId && !on) args.push("--item", itemId);
   if (on) args.push("--on", String(on).trim());
   args.push("--json");
 
@@ -1073,6 +1349,7 @@ export async function inspectStatus({
 
 export const REMOTE_ORCA_FILES = [
   "orchestrator.md",
+  "intaker-soul.md",
   "roles.json",
   "my-workbench.version",
   ...SPECIALIST_ROLES.map((role) => `roles/${role}.md`),
@@ -1080,7 +1357,6 @@ export const REMOTE_ORCA_FILES = [
   "my-workbench-solutions/cleanup-artifacts.mjs",
   "my-workbench-solutions/heavy-run.mjs",
   "my-workbench-solutions/orca-dispatch.mjs",
-  "my-workbench-solutions/task-queue.mjs",
   "my-workbench-solutions/toolkit-gui-test.md",
   "plugin/mcp/orca-core.mjs",
   "plugin/mcp/server.mjs",
@@ -1122,8 +1398,8 @@ export function buildRemoteSkillTemplate() {
     "---",
     "name: my-workbench-orca",
     "description: >-",
-    "  Multi-agent orchestration across different CLIs in Orca via MyWorkbench: routes all 8 specialist",
-    "  roles (explorer, librarian, visual, ui, developer, oracle, driver, intake) to configured",
+    "  Multi-agent orchestration across different CLIs in Orca via MyWorkbench: routes all 7 specialist",
+    "  roles (explorer, librarian, visual, ui, developer, oracle, driver) to configured",
     "  CLIs/models using `orca orchestration worker-start`. Use in primary Orca sessions for multi-step",
     "  coding, planning, review, or verification. Do NOT activate when your prompt contains an Orca",
     "  Worker preamble (Task and Dispatch IDs).",
@@ -1136,10 +1412,12 @@ export function buildRemoteSkillTemplate() {
     "",
     "In a primary Orca session:",
     "1. Load the full orchestration policy from `{{REMOTE_ORCA_ROOT}}/orchestrator.md`.",
-    "2. Follow the policy together with project instructions, routing all 8 specialist roles through",
+    "2. Follow the policy together with project instructions, routing all 7 specialist roles through",
     '   `node "{{REMOTE_ORCA_ROOT}}/my-workbench-solutions/orca-dispatch.mjs"` from your shell.',
     "3. Role routing in `{{REMOTE_ORCA_ROOT}}/roles.json` is synced from your local MyWorkbench setup",
     "   (edit locally and sync again rather than editing on the remote host).",
+    "4. Queued multi-task execution and human acceptance run through Orca's native `intaker` bot and",
+    "   Items using `{{REMOTE_ORCA_ROOT}}/intaker-soul.md`.",
     "",
   ].join("\n");
 }
